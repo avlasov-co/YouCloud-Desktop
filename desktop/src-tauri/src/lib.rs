@@ -2,6 +2,7 @@
 pub mod app;
 pub mod bridge;
 pub mod cookies;
+pub mod helper;
 pub mod loopback;
 pub mod logins;
 pub mod policy;

@@ -1,0 +1,146 @@
+//! YouCloud Helper (web/helper, Go) as the app's sidecar: YouTube's sound through yt-dlp (which it
+//! downloads and keeps up to date, with a JavaScript runtime for it) and the status in Discord.
+//! It speaks Native Messaging, as it does to the browser: a u32 length (little-endian), then JSON;
+//! answers carry the id they answer. Started with --serve; started again if it died.
+
+use std::{
+    collections::HashMap,
+    path::PathBuf,
+    process::Stdio,
+    sync::{
+        atomic::{AtomicI64, Ordering},
+        Arc, Mutex,
+    },
+    time::Duration,
+};
+
+use serde_json::Value;
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    process::{Child, ChildStdin},
+    sync::oneshot,
+};
+
+/// The first YouTube request may wait for yt-dlp to download.
+const ANSWER_TIMEOUT: Duration = Duration::from_secs(130);
+/// What a message may weigh, as the helper itself allows.
+const MAX_MESSAGE: u32 = 64 << 20;
+
+type Waiting = Arc<Mutex<HashMap<i64, oneshot::Sender<Value>>>>;
+
+struct Running {
+    child: Child,
+    stdin: ChildStdin,
+}
+
+pub struct Helper {
+    program: PathBuf,
+    args: Vec<String>,
+    running: tokio::sync::Mutex<Option<Running>>,
+    waiting: Waiting,
+    seq: AtomicI64,
+}
+
+impl Helper {
+    pub fn new(program: PathBuf, args: Vec<String>) -> Helper {
+        Helper { program, args, running: tokio::sync::Mutex::new(None), waiting: Arc::default(), seq: AtomicI64::new(0) }
+    }
+
+    /// The helper shipped beside the app (Tauri puts sidecars next to the executable), or
+    /// YOUCLOUD_HELPER_BIN.
+    pub fn bundled() -> Helper {
+        let program = std::env::var_os("YOUCLOUD_HELPER_BIN").map(PathBuf::from).unwrap_or_else(|| {
+            let exe = std::env::current_exe().unwrap_or_default();
+            let name = if cfg!(windows) { "youcloud-helper.exe" } else { "youcloud-helper" };
+            exe.parent().map(|d| d.join(name)).unwrap_or_else(|| PathBuf::from(name))
+        });
+        Helper::new(program, vec!["--serve".into()])
+    }
+
+    fn start(&self) -> Result<Running, String> {
+        let mut child = tokio::process::Command::new(&self.program)
+            .args(&self.args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .kill_on_drop(true)
+            .spawn()
+            .map_err(|e| format!("YouCloud Helper: {e}"))?;
+        let stdin = child.stdin.take().ok_or("YouCloud Helper: no stdin")?;
+        let mut stdout = child.stdout.take().ok_or("YouCloud Helper: no stdout")?;
+        let waiting = self.waiting.clone();
+        tokio::spawn(async move {
+            loop {
+                let mut head = [0u8; 4];
+                if stdout.read_exact(&mut head).await.is_err() {
+                    break;
+                }
+                let n = u32::from_le_bytes(head);
+                if n > MAX_MESSAGE {
+                    break;
+                }
+                let mut body = vec![0u8; n as usize];
+                if stdout.read_exact(&mut body).await.is_err() {
+                    break;
+                }
+                let Ok(answer) = serde_json::from_slice::<Value>(&body) else { continue };
+                if let Some(tx) = answer["id"].as_i64().and_then(|id| waiting.lock().unwrap().remove(&id)) {
+                    let _ = tx.send(answer);
+                }
+            }
+            // Gone: whoever still waits hears so now, not after the timeout.
+            waiting.lock().unwrap().clear();
+        });
+        Ok(Running { child, stdin })
+    }
+
+    async fn send(&self, msg: &Value) -> Result<(), String> {
+        let data = serde_json::to_vec(msg).map_err(|e| e.to_string())?;
+        let mut running = self.running.lock().await;
+        let alive = match running.as_mut() {
+            Some(r) => matches!(r.child.try_wait(), Ok(None)),
+            None => false,
+        };
+        if !alive {
+            *running = Some(self.start()?);
+        }
+        let r = running.as_mut().unwrap();
+        let mut frame = (data.len() as u32).to_le_bytes().to_vec();
+        frame.extend_from_slice(&data);
+        if r.stdin.write_all(&frame).await.is_err() || r.stdin.flush().await.is_err() {
+            *running = None;
+            return Err("YouCloud Helper stopped".into());
+        }
+        Ok(())
+    }
+
+    /// [msg] ({type, …}) with an id of its own; its answer's value, or its error.
+    pub async fn request(&self, mut msg: Value) -> Result<Value, String> {
+        let id = self.seq.fetch_add(1, Ordering::SeqCst) + 1;
+        msg["id"] = id.into();
+        let (tx, rx) = oneshot::channel();
+        self.waiting.lock().unwrap().insert(id, tx);
+        if let Err(e) = self.send(&msg).await {
+            self.waiting.lock().unwrap().remove(&id);
+            return Err(e);
+        }
+        let answer = match tokio::time::timeout(ANSWER_TIMEOUT, rx).await {
+            Ok(Ok(a)) => a,
+            Ok(Err(_)) => return Err("YouCloud Helper stopped".into()),
+            Err(_) => {
+                self.waiting.lock().unwrap().remove(&id);
+                return Err("yt-dlp не ответил".into());
+            }
+        };
+        match answer["error"].as_str() {
+            Some(e) => Err(e.to_owned()),
+            None => Ok(answer["value"].clone()),
+        }
+    }
+
+    /// [msg] with id 0: the helper answers nothing (the status in Discord).
+    pub async fn notify(&self, mut msg: Value) -> Result<(), String> {
+        msg["id"] = 0.into();
+        self.send(&msg).await
+    }
+}

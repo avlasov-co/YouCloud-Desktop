@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-yc-yt-stream"
+description = "Enables the yc_yt_stream command without any pre-configured scope."
+commands.allow = ["yc_yt_stream"]
+
+[[permission]]
+identifier = "deny-yc-yt-stream"
+description = "Denies the yc_yt_stream command without any pre-configured scope."
+commands.deny = ["yc_yt_stream"]

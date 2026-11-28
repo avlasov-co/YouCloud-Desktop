@@ -15,7 +15,7 @@ use base64::Engine;
 use http::{HeaderMap, HeaderName, HeaderValue, Method};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 use url::Url;
 
 use crate::{
@@ -27,7 +27,8 @@ use crate::{
 
 /// The extension version the bridge equals (the site checks what it can do by it): Masaki's.
 pub const BRIDGE_VERSION: &str = "0.13.0";
-pub const CAPABILITIES: [&str; 4] = ["sc-page-writes", "sp-login", "yt-video", "presence"];
+/// Masaki's, less 'yt-video' (the helper's yt-dlp gives sound only; the site doesn't ask yet).
+pub const CAPABILITIES: [&str; 3] = ["sc-page-writes", "sp-login", "presence"];
 
 const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
 const YOUTUBE_HOSTS: [&str; 3] = ["music.youtube.com", "www.youtube.com", "youtubei.googleapis.com"];
@@ -236,7 +237,12 @@ fn now() -> u64 {
 }
 
 #[tauri::command]
-pub fn yc_hello(state: State<'_, AppState>) -> Value {
+pub fn yc_hello(app: AppHandle, state: State<'_, AppState>) -> Value {
+    // The site is open: the helper gets yt-dlp ready now, so the first YouTube track doesn't wait.
+    tauri::async_runtime::spawn(async move {
+        let state = app.state::<AppState>();
+        let _ = state.helper.request(serde_json::json!({ "type": "hello" })).await;
+    });
     let tokens: Vec<Token> = std::mem::take(&mut *state.bridge.waiting.lock().unwrap());
     serde_json::json!({
         "version": BRIDGE_VERSION,
@@ -314,6 +320,26 @@ async fn fetch(app: &AppHandle, state: &AppState, mut req: FetchRequest) -> Answ
         return Answer { status: Some(status), status_text: Some(status_text), headers: Some(headers), body: Some(body), base64: Some(binary), ..Default::default() };
     }
     Answer::error("too many redirects")
+}
+
+/// [video_id]'s sound from yt-dlp, from this machine's IP and, if YouTube refuses without, its
+/// sign-in. [fresh]: the link it gave before didn't play.
+#[tauri::command]
+pub async fn yc_yt_stream(app: AppHandle, state: State<'_, AppState>, video_id: String, fresh: bool, live: bool, video: bool) -> Result<Answer, ()> {
+    let _ = video;
+    let cookies = cookies::full_for_url(&app, "https://www.youtube.com/").await;
+    let ask = serde_json::json!({ "type": "yt-stream", "videoId": video_id, "fresh": fresh, "live": live, "cookies": cookies });
+    Ok(match state.helper.request(ask).await {
+        Ok(v) => Answer::value(v),
+        Err(e) => Answer::error(e),
+    })
+}
+
+/// What plays, for the status in Discord (null: nothing). The helper shows it.
+#[tauri::command]
+pub async fn yc_presence(state: State<'_, AppState>, track: Option<Value>) -> Result<(), ()> {
+    let _ = state.helper.notify(serde_json::json!({ "type": "presence", "track": track })).await;
+    Ok(())
 }
 
 #[tauri::command]

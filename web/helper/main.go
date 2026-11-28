@@ -29,7 +29,8 @@ var Version = func() string {
 func main() {
 	args := os.Args[1:]
 	switch {
-	case fromBrowser(args):
+	// Started by a browser for the extension, or by YouCloud Desktop as its sidecar (--serve).
+	case fromBrowser(args) || has(args, "--serve"):
 		serve()
 	case has(args, "--version"):
 		fmt.Println(Version)

@@ -8,6 +8,8 @@
     "allow-yc-hello",
     "allow-yc-fetch",
     "allow-yc-call",
+    "allow-yc-yt-stream",
+    "allow-yc-presence",
     "allow-selftest-done",
     "allow-selftest-phase",
     "allow-selftest-cookie",

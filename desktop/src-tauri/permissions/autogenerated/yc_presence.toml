@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-yc-presence"
+description = "Enables the yc_presence command without any pre-configured scope."
+commands.allow = ["yc_presence"]
+
+[[permission]]
+identifier = "deny-yc-presence"
+description = "Denies the yc_presence command without any pre-configured scope."
+commands.deny = ["yc_presence"]
