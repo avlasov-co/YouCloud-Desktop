@@ -89,9 +89,11 @@ jobs:
           node desktop/scripts/ytstream-test.mjs
           node desktop/scripts/sidecars-test.mjs
 
-      - name: Second instance
+      - name: Second instance, and quitting with a hidden window open
         if: runner.os == 'Linux'
-        run: desktop/scripts/second-instance-test.sh
+        run: |
+          desktop/scripts/second-instance-test.sh
+          desktop/scripts/close-test.sh
 
       - name: Installers
         working-directory: desktop

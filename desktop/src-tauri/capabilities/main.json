@@ -15,6 +15,7 @@
     "allow-selftest-cookie",
     "allow-selftest-windows",
     "allow-selftest-visible",
-    "allow-selftest-fixtures"
+    "allow-selftest-fixtures",
+    "allow-selftest-close-main"
   ]
 }

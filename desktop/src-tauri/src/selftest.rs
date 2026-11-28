@@ -66,6 +66,18 @@ pub fn selftest_windows(app: tauri::AppHandle) -> Vec<String> {
     app.webview_windows().into_keys().collect()
 }
 
+/// Closes the main window, as the listener would.
+#[tauri::command]
+pub fn selftest_close_main(app: tauri::AppHandle) {
+    use tauri::Manager;
+    if std::env::var_os("YOUCLOUD_SELFTEST").is_none() {
+        return;
+    }
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.close();
+    }
+}
+
 /// Whether the window [label] is shown.
 #[tauri::command]
 pub fn selftest_visible(app: tauri::AppHandle, label: String) -> bool {

@@ -59,6 +59,14 @@ pub fn run() {
                 let _ = w.set_focus();
             }
         }))
+        // The main window is the app: closing it quits, even with a hidden service window open
+        // (the SoundCloud page, a renewal), which would otherwise keep the process alive — and the
+        // single-instance lock would then have no window to show on the next launch.
+        .on_window_event(|window, event| {
+            if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
+                window.app_handle().exit(0);
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             bridge::yc_hello,
             bridge::yc_fetch,
@@ -70,7 +78,8 @@ pub fn run() {
             selftest::selftest_cookie,
             selftest::selftest_windows,
             selftest::selftest_visible,
-            selftest::selftest_fixtures
+            selftest::selftest_fixtures,
+            selftest::selftest_close_main
         ])
         .setup(move |app| {
             let relay = Arc::new(Relay::new(Policy::load(), Arc::new(Reqwest::new()), Some(FALLBACK.into())));

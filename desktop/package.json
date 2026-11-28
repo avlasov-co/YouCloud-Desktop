@@ -12,7 +12,8 @@
     "test:spike": "spike/run.sh",
     "test:ytstream": "node scripts/ytstream-test.mjs",
     "test:sidecars": "node scripts/sidecars-test.mjs",
-    "test:second-instance": "scripts/second-instance-test.sh"
+    "test:second-instance": "scripts/second-instance-test.sh",
+    "test:close": "scripts/close-test.sh"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.13.0"
