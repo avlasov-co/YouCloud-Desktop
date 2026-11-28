@@ -11,7 +11,7 @@
     },
     {
       "$comment": "Yandex refuses requests that carry a foreign Origin; the Android client sends none.",
-      "suffixes": ["api.music.yandex.net", "storage.mds.yandex.net"],
+      "suffixes": ["api.music.yandex.net", "storage.mds.yandex.net", "storage.yandex.net"],
       "profile": { "ua": "Yandex-Music-API" }
     },
     {

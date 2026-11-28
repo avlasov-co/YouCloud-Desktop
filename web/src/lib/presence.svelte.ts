@@ -2,10 +2,10 @@
 // plays goes to it through the extension, and it shows that in the Discord app on this computer.
 // Only changes go — the track, a pause, a jump — not every tick of the position: Discord counts
 // the time bar itself. Masaki reads the page's Media Session for its own status, so there the site
-// says nothing.
+// says nothing. The desktop app shows it itself (capability 'presence'), told the same way.
 
 import { currentTrack, player, remember, stored } from './state.svelte'
-import { extensionHost, helper, tellPresence, type PresenceTrack } from './extension'
+import { extensionHost, helper, hostCan, tellPresence, type PresenceTrack } from './extension'
 
 export const discord = $state({ on: stored('discord', false) })
 
@@ -19,7 +19,8 @@ let told = ''
 /** Tells the helper what plays, when that changed. Also called once the helper turns up. */
 export async function refreshPresence() {
   // Asking for the helper also wakes it: yt-dlp gets ready before the first YouTube track.
-  if (extensionHost() === 'masaki' || !(await helper())) return
+  if (extensionHost() === 'masaki') return
+  if (!hostCan('presence') && !(await helper())) return
   const t = currentTrack()
   const track: PresenceTrack | null =
     discord.on && t

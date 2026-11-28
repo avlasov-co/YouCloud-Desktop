@@ -143,6 +143,7 @@ export const EN: Record<string, string> = {
   'Прямая трансляция': 'Live stream',
   'У прямого эфира нет текста': 'A live stream has no lyrics',
   'Эфиры YouTube играют в Masaki 0.8 и новее — обнови Masaki': 'YouTube live streams play in Masaki 0.8 and later — update Masaki',
+  'Эфиры YouTube играют в новой версии YouCloud — обнови приложение': 'YouTube live streams play in a newer YouCloud — update the app',
   'Эфиры YouTube играют с расширением 0.6.1 и новее — обнови его в Настройках': 'YouTube live streams play with the extension 0.6.1 and later — update it in Settings',
   'Есть ненормативная лексика': 'Explicit',
   'Моя волна': 'My Wave',
@@ -424,6 +425,8 @@ export const EN: Record<string, string> = {
   'Адрес скопирован — вставь его в новую вкладку': 'Address copied — paste it into a new tab',
   'Открой %s в новой вкладке': 'Open %s in a new tab',
   'Встроено в Masaki': 'Built into Masaki',
+  'Встроено в YouCloud': 'Built into YouCloud',
+  'Приложение само ходит в Яндекс, YouTube и Spotify с твоего IP — расширение не нужно.': 'The app reaches Yandex, YouTube and Spotify from your own IP itself — no extension needed.',
   'Masaki сам ходит в Яндекс и YouTube с твоего IP и входит в сервисы своими вкладками — расширение не нужно.':
     "Masaki reaches Yandex and YouTube from your IP itself and signs in to the services in its own tabs — no extension needed.",
   'Расширение %s подключено': 'Extension %s connected',

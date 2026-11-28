@@ -4,7 +4,9 @@
   // extension's hello and says when it is in; Chrome hands it to this tab without a reload.
   import { tr } from '../lib/i18n.svelte'
   import { onMount } from 'svelte'
-  import { EXTENSION_ZIP_URL, extension, extensionHost, LATEST_EXTENSION, onExtension, outdated } from '../lib/extension'
+  import { EXTENSION_ZIP_URL, extension, extensionHost, hostCan, LATEST_EXTENSION, onExtension, outdated } from '../lib/extension'
+  import { discord, refreshPresence, setDiscord } from '../lib/presence.svelte'
+  import Switch from './Switch.svelte'
   import { shapePath } from '../lib/shapes'
   import { toast } from '../lib/toast.svelte'
   import Icon from './Icon.svelte'
@@ -36,8 +38,9 @@
   const firefox = /Firefox\//.test(ua)
   const page = /Edg\//.test(ua) ? 'edge://extensions' : /OPR\//.test(ua) ? 'opera://extensions' : /YaBrowser\//.test(ua) ? 'browser://extensions' : 'chrome://extensions'
 
-  // In Masaki the browser is the extension: nothing to download or update.
-  const builtIn = $derived(!!version && extensionHost() === 'masaki')
+  // In Masaki, and in the desktop app, the host is the extension: nothing to download or update.
+  const host = $derived(version ? extensionHost() : null)
+  const builtIn = $derived(host === 'masaki' || host === 'desktop')
   const update = $derived(!!version && !builtIn && outdated(version))
   // Before 0.5 the extension had no key of its own: the new one comes in beside it, not over it.
   const keyless = $derived(!!version && outdated(version) && version.startsWith('0.4'))
@@ -59,7 +62,13 @@
       <svg class="mark" viewBox="0 0 100 100" aria-hidden="true"><path d={shapePath('cookie9')} /></svg>
       <span class="mark-icon"><Icon name="extension" fill size={34} /></span>
       <div class="text">
-        {#if builtIn}
+        {#if host === 'desktop'}
+          <h2 class="headline">{tr('Встроено в YouCloud')}</h2>
+          <p class="muted">{tr('Приложение само ходит в Яндекс, YouTube и Spotify с твоего IP — расширение не нужно.')}</p>
+          {#if hostCan('presence')}
+            <Switch checked={discord.on} label={tr('Статус в Discord')} onchange={(v) => { setDiscord(v); void refreshPresence() }} />
+          {/if}
+        {:else if builtIn}
           <h2 class="headline">{tr('Встроено в Masaki')}</h2>
           <p class="muted">{tr('Masaki сам ходит в Яндекс и YouTube с твоего IP и входит в сервисы своими вкладками — расширение не нужно.')}</p>
         {:else if version && !update}

@@ -40,6 +40,7 @@ const fallbackCatalog: CatalogContext = defaultCatalog ?? {
 import { accounts } from '../accounts.svelte'
 import { extension, extensionCall, extensionHost, hostStream, hostStreams, mediaRelay } from '../extension'
 import { at, getText, HttpError, postJson, request } from '../net'
+import { orderAudio } from '../formats'
 import type { ArtistPage, ResultPage, SearchResult, SearchSection } from '../live'
 
 const ORIGIN = 'https://music.youtube.com'
@@ -868,6 +869,9 @@ export interface Playability {
   hls: string | null
 }
 
+/** What this browser's <audio> says it can decode, for [orderAudio]. */
+const canPlay = (type: string) => (typeof document === 'undefined' ? 'maybe' : document.createElement('audio').canPlayType(type))
+
 /** Whether YouTube will hand this browser [videoId]'s sound without signing in, and where it is. */
 export async function playability(videoId: string): Promise<Playability> {
   const answer = await postJson(
@@ -879,11 +883,14 @@ export async function playability(videoId: string): Promise<Playability> {
   return {
     status: at(answer, 'playabilityStatus', 'status') ?? 'UNKNOWN',
     reason: at(answer, 'playabilityStatus', 'reason') ?? '',
-    audio: formats
-      // A broadcast's adaptive formats are its pieces of a few seconds (targetDurationSec), not files.
-      .filter((f) => f.mimeType?.startsWith('audio/') && f.url && !f.targetDurationSec)
-      .map((f) => ({ url: f.url, mimeType: f.mimeType, bitrate: f.bitrate }))
-      .sort((a, b) => b.bitrate - a.bitrate),
+    // Highest bitrate first, but what this browser can't decode last: Opus where a webview lacks it.
+    audio: orderAudio(
+      formats
+        // A broadcast's adaptive formats are its pieces of a few seconds (targetDurationSec), not files.
+        .filter((f) => f.mimeType?.startsWith('audio/') && f.url && !f.targetDurationSec)
+        .map((f) => ({ url: f.url, mimeType: f.mimeType, bitrate: f.bitrate })),
+      canPlay,
+    ),
     live: !!at(answer, 'videoDetails', 'isLive'),
     hls: at(answer, 'streamingData', 'hlsManifestUrl') ?? null,
   }
@@ -1035,7 +1042,9 @@ function liveRelayed() {
   throw new Error(
     extensionHost() === 'masaki'
       ? tr('Эфиры YouTube играют в Masaki 0.8 и новее — обнови Masaki')
-      : tr('Эфиры YouTube играют с расширением 0.6.1 и новее — обнови его в Настройках'),
+      : extensionHost() === 'desktop'
+        ? tr('Эфиры YouTube играют в новой версии YouCloud — обнови приложение')
+        : tr('Эфиры YouTube играют с расширением 0.6.1 и новее — обнови его в Настройках'),
   )
 }
 

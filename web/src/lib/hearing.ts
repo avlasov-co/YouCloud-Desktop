@@ -8,8 +8,15 @@
 // read them (media.svelte.ts, readable). Where nothing can be heard
 // — that refusal, a browser without the capture (Firefox's own mutes the element, Safari has
 // none), a stand-in track with no sound — the wave breathes on its own while the music plays.
+//
+// The desktop app on WebKit (macOS, Linux) has no capture either. There, and only for media from
+// its loopback or hls.js's MediaSource — always readable (waveRoute.ts) — the <audio> is routed
+// through Web Audio after all: its sound then plays through the context, so the context never
+// rests once anything is routed.
 
+import { proxyBase } from './extension'
 import { player, playingSound } from './state.svelte'
+import { waveRoute } from './waveRoute'
 
 export const BANDS = 32
 
@@ -193,6 +200,11 @@ let onsetAnalyser: AnalyserNode | null = null
 let bins: Float32Array<ArrayBuffer> | null = null
 let onsetBins: Float32Array<ArrayBuffer> | null = null
 let source: MediaStreamAudioSourceNode | null = null
+/** Elements routed through Web Audio: a routed element plays only through the context, for good. */
+const routed = new WeakMap<HTMLAudioElement, MediaElementAudioSourceNode>()
+let routedAny = false
+/** The routed element the analysers listen to now. */
+let listening: MediaElementAudioSourceNode | null = null
 let captured: HTMLAudioElement | null = null
 let stream: MediaStream | null = null
 let trackId = ''
@@ -220,33 +232,71 @@ function release() {
   resetState()
 }
 
-function attach(track: MediaStreamTrack) {
-  ctx ??= new AudioContext()
-  if (ctx.state === 'suspended') void ctx.resume().catch(() => {})
+function analysers(context: AudioContext) {
   if (!analyser) {
-    analyser = ctx.createAnalyser()
+    analyser = context.createAnalyser()
     analyser.fftSize = 2048
     analyser.smoothingTimeConstant = 0.5
     bins = new Float32Array(analyser.frequencyBinCount)
   }
   if (!onsetAnalyser) {
-    onsetAnalyser = ctx.createAnalyser()
+    onsetAnalyser = context.createAnalyser()
     onsetAnalyser.fftSize = 1024
     onsetAnalyser.smoothingTimeConstant = 0
     onsetBins = new Float32Array(onsetAnalyser.frequencyBinCount)
   }
+}
+
+function attach(track: MediaStreamTrack) {
+  ctx ??= new AudioContext()
+  if (ctx.state === 'suspended') void ctx.resume().catch(() => {})
+  analysers(ctx)
   source?.disconnect()
   source = ctx.createMediaStreamSource(new MediaStream([track]))
-  source.connect(analyser)
-  source.connect(onsetAnalyser)
+  source.connect(analyser!)
+  source.connect(onsetAnalyser!)
   trackId = track.id
   resetState()
+}
+
+/** [el] through Web Audio (waveRoute 'source'). Not before the context runs: routed into a context
+ *  that doesn't, the music would stop. */
+function route(el: HTMLAudioElement): boolean {
+  ctx ??= new AudioContext()
+  if (ctx.state !== 'running') {
+    void ctx.resume().catch(() => {})
+    if (!routed.has(el)) return false
+  }
+  analysers(ctx)
+  let node = routed.get(el)
+  if (!node) {
+    try {
+      node = ctx.createMediaElementSource(el)
+    } catch {
+      return false
+    }
+    node.connect(ctx.destination)
+    routed.set(el, node)
+    routedAny = true
+  }
+  if (node !== listening) {
+    listening?.disconnect(analyser!)
+    listening?.disconnect(onsetAnalyser!)
+    node.connect(analyser!)
+    node.connect(onsetAnalyser!)
+    listening = node
+    resetState()
+  }
+  return true
 }
 
 /** The playing <audio>'s sound into the analyser. False when the browser cannot let the wave hear it. */
 function connect(now: number): boolean {
   const el = playingSound() as Capturable
-  if (!el.captureStream || typeof AudioContext === 'undefined') return false
+  if (typeof AudioContext === 'undefined') return false
+  const way = waveRoute(!!el.captureStream, el.currentSrc || el.src, proxyBase())
+  if (way === 'source') return route(el)
+  if (way === 'none' || !el.captureStream) return false
   const track = stream?.getAudioTracks()[0]
   if (el === captured && track?.readyState === 'live') {
     if (track.id !== trackId) attach(track)
@@ -315,10 +365,11 @@ export function hear(now: number, dt: number, listen: boolean): Levels {
   return levels
 }
 
-/** The full player is closed: the capture is let go, and the audio context rests until it opens. */
+/** The full player is closed: the capture is let go, and the audio context rests until it opens —
+ *  unless music plays through it (routed elements), which a resting context would silence. */
 export function stopHearing() {
   release()
   captured = null
   triedAt = -Infinity
-  void ctx?.suspend().catch(() => {})
+  if (!routedAny) void ctx?.suspend().catch(() => {})
 }

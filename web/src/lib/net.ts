@@ -6,7 +6,7 @@
 // YouCloud extension, their requests go through it instead, from the listener's own IP.
 
 import { tr } from './i18n.svelte'
-import { extension, extensionFetch } from './extension'
+import { extension, extensionFetch, proxyBase } from './extension'
 
 /** Hosts that answer only a listener's own IP; the extension takes them when it is there. */
 const HOME_HOSTS = [
@@ -66,10 +66,10 @@ function detail(body: string): string {
   return body.trimStart().startsWith('<') ? '' : `: ${body.slice(0, 120)}`
 }
 
-/** [url] as the Worker serves it. */
+/** [url] as the Worker serves it — or, in the desktop app, its loopback in the Worker's place. */
 export function viaWorker(url: string): string {
   const u = new URL(url)
-  return `/x/${u.host}${u.pathname}${u.search}`
+  return `${proxyBase()}/x/${u.host}${u.pathname}${u.search}`
 }
 
 export async function request(url: string, init: ProxyInit = {}): Promise<Response> {

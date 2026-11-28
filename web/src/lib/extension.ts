@@ -7,6 +7,9 @@
 //
 // YouCloud Helper (web/helper), a small program beside the extension, does what Masaki does beyond
 // it: YouTube's sound through yt-dlp, and the status in Discord.
+//
+// YouCloud Desktop (desktop/) answers them too, with hello host 'desktop' and a proxyBase: its own
+// loopback server, which takes the Worker's place for /x/ and for media.
 
 import { tr } from './i18n.svelte'
 import { version as latest } from '../../extension/manifest.json'
@@ -15,8 +18,11 @@ import { version as latestHelper } from '../../helper/version.json'
 type Answer = { status?: number; statusText?: string; headers?: [string, string][]; body?: string; base64?: boolean; value?: unknown; error?: string }
 
 let version: string | null = null
-/** Who answers: 'masaki' when the browser itself does, null for the extension. */
+/** Who answers: 'masaki' when the browser itself does, 'desktop' in the app, null for the extension. */
 let host: string | null = null
+/** The desktop app's loopback, which takes the Worker's place: `http://127.0.0.1:<port>/<token>`. */
+let base = ''
+const LOOPBACK = /^http:\/\/127\.0\.0\.1:\d{1,5}\/[0-9a-f]{32,128}$/
 const capabilities = new Set<string>()
 type HostEvent = { event?: string; service?: string; seed?: string; dark?: boolean; transparent?: boolean }
 const eventListeners = new Set<(e: HostEvent) => void>()
@@ -49,6 +55,8 @@ addEventListener('message', (event) => {
       host = data.host
       document.documentElement.dataset.host = data.host
     }
+    // Only the app gives one, and only for this machine's loopback: nothing else may take /x/.
+    base = data.host === 'desktop' && typeof data.proxyBase === 'string' && LOOPBACK.test(data.proxyBase) ? data.proxyBase : ''
     helloWaiters.splice(0).forEach((f) => f())
     versionListeners.forEach((f) => f(data.version))
   } else if (data.kind === 'response') {
@@ -82,8 +90,17 @@ export function extension(): Promise<string | null> {
 
 export const extensionVersion = () => version
 
-/** 'masaki' when the site is open in Masaki, which is the extension itself. */
+/** 'masaki' when the site is open in Masaki, 'desktop' in the app: either is the extension itself. */
 export const extensionHost = () => host
+
+/** Whether the extension is built in where the site runs: Masaki, or the desktop app. */
+export const builtIn = () => host === 'masaki' || host === 'desktop'
+
+/** Where /x/ is served: the desktop app's loopback, or '' for the site's own origin (the Worker). */
+export const proxyBase = () => base
+
+/** Whether the built-in host (Masaki, the desktop app) says it can [capability]. */
+export const hostCan = (capability: string) => builtIn() && capabilities.has(capability)
 
 /** What the browser tells of its own accord: a sign-in on YouTube, for one. */
 export function onHostEvent(f: (e: HostEvent) => void): () => void {
@@ -194,7 +211,7 @@ export async function extensionCall<T = unknown>(
 }
 
 /** SoundCloud writes must share the browser page and cookies in which its CAPTCHA was solved. */
-export const soundCloudWrites = () => !!version && (host === 'masaki' ? capabilities.has('sc-page-writes') : !older(version, [0, 9, 0]))
+export const soundCloudWrites = () => !!version && (builtIn() ? capabilities.has('sc-page-writes') : !older(version, [0, 9, 0]))
 
 /** Masaki from 0.7 finds YouTube's sound itself, with yt-dlp, as the Android app does. */
 const HOST_STREAM_VERSION = [0, 7, 0]
@@ -210,7 +227,7 @@ export const HELPER_DOWNLOADS = { windows: '/youcloud-helper.exe', mac: '/youclo
 export const helperOutdated = (v: string) => older(v, LATEST_HELPER.split('.').map(Number))
 
 /** Whether the helper can be had here: an extension that knows it, and not Masaki, which needs none. */
-export const helperPossible = () => !!version && host !== 'masaki' && !older(version, HELPER_EXTENSION_VERSION)
+export const helperPossible = () => !!version && !builtIn() && !older(version, HELPER_EXTENSION_VERSION)
 
 let helperFound: HelperInfo | null = null
 let helperAsk: Promise<HelperInfo | null> | null = null
@@ -238,18 +255,18 @@ export function helper(again = false): Promise<HelperInfo | null> {
 const MEDIA_VERSION = { masaki: [0, 8, 0], extension: [0, 6, 1] }
 
 /** Whether the extension (or Masaki) fetches a broadcast's pieces, as a YouTube broadcast plays only so. */
-export const mediaRelay = () => !!version && !older(version, host === 'masaki' ? MEDIA_VERSION.masaki : MEDIA_VERSION.extension)
+export const mediaRelay = () => !!version && !older(version, builtIn() ? MEDIA_VERSION.masaki : MEDIA_VERSION.extension)
 
 /** The oldest that let the page read YouTube's sound, not only play it (CORS on googlevideo, which
  *  YouTube doesn't give): Masaki's bridge 0.10, the extension 0.8. */
 const READ_VERSION = { masaki: [0, 10, 0], extension: [0, 8, 0] }
 
 /** Whether the full player's wave may hear YouTube: the extension (or Masaki) lets the page read its sound. */
-export const youtubeReadable = () => !!version && !older(version, host === 'masaki' ? READ_VERSION.masaki : READ_VERSION.extension)
+export const youtubeReadable = () => !!version && !older(version, builtIn() ? READ_VERSION.masaki : READ_VERSION.extension)
 
 /** Whether something beside the site finds YouTube's sound with yt-dlp: Masaki itself, or the helper. */
 export async function hostStreams(): Promise<boolean> {
-  if (host === 'masaki') return !!version && !older(version, HOST_STREAM_VERSION)
+  if (builtIn()) return !!version && !older(version, HOST_STREAM_VERSION)
   return !!(await helper())
 }
 
@@ -303,4 +320,4 @@ export function onSpotifyToken(listener: SpTokenListener) {
   spTokenListeners.push(listener)
 }
 
-export const spotifySupported = () => !!version && (host === 'masaki' ? capabilities.has('sp-login') : !older(version, [0, 10, 0]))
+export const spotifySupported = () => !!version && (builtIn() ? capabilities.has('sp-login') : !older(version, [0, 10, 0]))

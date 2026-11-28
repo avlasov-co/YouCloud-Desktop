@@ -4,7 +4,7 @@
 // Worker like the API does. Which way works is found out once a visit: a cheap probe, and any
 // cover or stream that fails directly flips the switch for the rest.
 
-import { youtubeReadable } from './extension'
+import { proxyBase, youtubeReadable } from './extension'
 import { viaWorker } from './net'
 
 const CDN = /(^|\.)(sndcdn\.com|soundcloud\.cloud)$/
@@ -19,12 +19,27 @@ const isCdn = (url: string) => {
   }
 }
 
-/** [url] as the listener's browser can reach it: through the Worker where SoundCloud is blocked. */
+/** Media hosts the desktop app's loopback serves: SoundCloud's CDNs, YouTube's, Yandex's storage. */
+const SERVED = /(^|\.)(sndcdn\.com|soundcloud\.cloud|googlevideo\.com|storage\.yandex\.net)$/
+
+const isServed = (url: string) => {
+  try {
+    return SERVED.test(new URL(url).hostname)
+  } catch {
+    return false
+  }
+}
+
+/** [url] as the listener's browser can reach it: through the Worker where SoundCloud is blocked.
+ *  In the desktop app all media goes through its loopback: googlevideo answers no page in CORS,
+ *  and WebKit can let the wave hear only through Web Audio (waveRoute.ts), where an element once
+ *  routed must never get a stream it can't read, or the music itself would go silent. */
 export function reach(url: string): string
 export function reach(url: string | null | undefined): string | null
 export function reach(url: string | null | undefined): string | null {
   if (!url) return null
-  return media.viaWorker && isCdn(url) ? viaWorker(url) : url
+  if (media.viaWorker && isCdn(url)) return viaWorker(url)
+  return proxyBase() && isServed(url) ? viaWorker(url) : url
 }
 
 /** Whose sound [hostname] serves, for asking it in CORS: SoundCloud's CDNs, Yandex's storage, YouTube's. */
@@ -49,6 +64,8 @@ export function readable(url: string): boolean {
   try {
     const u = new URL(url, location.href)
     if (u.origin === location.origin) return true
+    const base = proxyBase()
+    if (base && u.href.startsWith(base + '/')) return true
     const sound = soundOf(u.hostname)
     if (!sound || unreadable.has(sound)) return false
     return sound !== 'yt' || youtubeReadable()
