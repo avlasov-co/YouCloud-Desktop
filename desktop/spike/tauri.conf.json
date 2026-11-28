@@ -1,0 +1,7 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "youcloud-spike",
+  "identifier": "io.github.gxuser7.youcloud.spike",
+  "build": { "frontendDist": "dist" },
+  "app": { "windows": [], "security": { "csp": null } }
+}

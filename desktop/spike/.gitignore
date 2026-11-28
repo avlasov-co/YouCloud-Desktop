@@ -1,0 +1,4 @@
+fixtures/
+target/
+dist/hls.min.js
+results*.json

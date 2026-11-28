@@ -1,0 +1,161 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>YouCloud spike</title>
+<script src="hls.min.js"></script>
+<pre id="log"></pre>
+<script>
+const { invoke } = window.__TAURI_INTERNALS__
+const { base, frameBase } = window.__SPIKE
+const log = (s) => (document.getElementById('log').textContent += s + '\n')
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+const within = (ms, p) => Promise.race([p, sleep(ms).then(() => { throw new Error(`timeout ${ms} ms`) })])
+
+function audio(src, { cors = true } = {}) {
+  const el = new Audio()
+  if (cors) el.crossOrigin = 'anonymous'
+  el.preload = 'auto'
+  if (src) el.src = src
+  document.body.appendChild(el)
+  return el
+}
+
+/** Resolves once the element has really played past [seconds]. */
+function playedPast(el, seconds) {
+  return new Promise((resolve, reject) => {
+    el.addEventListener('error', () => reject(new Error(`media error ${el.error?.code} ${el.error?.message ?? ''}`)))
+    const tick = () => (el.currentTime > seconds ? resolve(el.currentTime) : setTimeout(tick, 100))
+    el.play().then(tick, reject)
+  })
+}
+
+async function plays(file) {
+  const el = audio(`${base}/${file}`)
+  el.muted = true
+  try {
+    const t = await within(10000, playedPast(el, 1))
+    return { pass: true, detail: `currentTime ${t.toFixed(2)}` }
+  } finally {
+    el.pause(); el.remove()
+  }
+}
+
+const checks = {
+  'mp3': () => plays('tone.mp3'),
+  'm4a': () => plays('tone.m4a'),
+  'webm-opus': () => plays('tone.webm'),
+
+  async seek() {
+    const el = audio(`${base}/slow/tone.mp3`)
+    el.muted = true
+    try {
+      await within(10000, playedPast(el, 0.5))
+      const t0 = performance.now()
+      el.currentTime = 480
+      let err = ''
+      try { await within(20000, playedPast(el, 480.5)) } catch (e) { err = String(e.message) + '; ' }
+      const ranges = (await invoke('ranges')).filter((r) => r.includes('slow/tone.mp3'))
+      if (err) return { pass: false, detail: `${err}at ${el.currentTime.toFixed(1)}, readyState ${el.readyState}; ranges: ${ranges.join(' | ') || 'none'}` }
+      const took = ((performance.now() - t0) / 1000).toFixed(1)
+      const far = ranges.some((r) => { const n = Number(/bytes=(\d+)-/.exec(r)?.[1] ?? 0); return n > 0 })
+      return { pass: far, detail: `seek took ${took} s; played to ${el.currentTime.toFixed(1)}; ranges: ${ranges.slice(-3).join(' | ') || 'none'}` }
+    } finally {
+      el.pause(); el.remove()
+    }
+  },
+
+  async 'hls-native'() {
+    const probe = document.createElement('audio').canPlayType('application/vnd.apple.mpegurl')
+    if (!probe) return { pass: false, detail: 'canPlayType empty' }
+    const r = await plays('hls-mp3/index.m3u8')
+    return { ...r, detail: `canPlayType ${probe}; ${r.detail}` }
+  },
+
+  'hls-js-mp3': () => viaHlsJs('hls-mp3/index.m3u8'),
+  'hls-js-aac': () => viaHlsJs('hls-aac/index.m3u8'),
+
+  async 'loopback-from-app-origin'() {
+    const res = await within(5000, fetch(`${base}/tone.m4a`, { headers: { range: 'bytes=0-99' } }))
+    const n = (await res.arrayBuffer()).byteLength
+    return { pass: res.status === 206 && n === 100, detail: `status ${res.status}, ${n} bytes, origin ${location.origin}` }
+  },
+
+  async 'capture-stream'() {
+    const el = audio()
+    const has = typeof el.captureStream === 'function'
+    el.remove()
+    return { pass: has, detail: has ? 'present' : 'absent' }
+  },
+
+  async 'media-element-source'() {
+    const el = audio(`${base}/tone.m4a`)
+    const ctx = new AudioContext()
+    const src = ctx.createMediaElementSource(el)
+    const analyser = ctx.createAnalyser()
+    const silent = ctx.createGain()
+    silent.gain.value = 0
+    src.connect(analyser).connect(silent).connect(ctx.destination)
+    try {
+      await ctx.resume()
+      await within(10000, playedPast(el, 0.5))
+      const data = new Float32Array(analyser.fftSize)
+      let peak = 0
+      for (let i = 0; i < 20 && peak < 0.01; i++) {
+        analyser.getFloatTimeDomainData(data)
+        peak = Math.max(peak, ...data.map(Math.abs))
+        await sleep(100)
+      }
+      return { pass: peak > 0.01, detail: `peak ${peak.toFixed(3)}, context ${ctx.state}` }
+    } finally {
+      el.pause(); el.remove(); ctx.close()
+    }
+  },
+
+  async cookies() {
+    const found = await within(15000, invoke('cookie_check'))
+    const c = found.find((c) => c.name === 'yc_spike')
+    return { pass: !!c && c.httpOnly === true, detail: JSON.stringify(found) }
+  },
+
+  async 'init-script-subframe'() {
+    const got = new Promise((resolve) => addEventListener('message', (e) => { if ('spikeFrame' in (e.data ?? {})) resolve(e.data.spikeFrame) }))
+    const f = document.createElement('iframe')
+    f.src = `${frameBase}/frame`
+    document.body.appendChild(f)
+    const ran = await within(8000, got)
+    return { pass: ran === true, detail: `init script in cross-origin frame: ${ran}` }
+  },
+}
+
+function viaHlsJs(file) {
+  if (!window.Hls?.isSupported()) return Promise.resolve({ pass: false, detail: 'Hls.isSupported() false (no MSE?)' })
+  const el = audio()
+  el.muted = true
+  const h = new Hls()
+  h.loadSource(`${base}/${file}`)
+  h.attachMedia(el)
+  const failed = new Promise((_, reject) => h.on(Hls.Events.ERROR, (_e, d) => d.fatal && reject(new Error(`hls.js ${d.type}/${d.details}`))))
+  return within(12000, Promise.race([playedPast(el, 1), failed]))
+    .then((t) => ({ pass: true, detail: `currentTime ${t.toFixed(2)}` }))
+    .finally(() => { h.destroy(); el.remove() })
+}
+
+;(async () => {
+  const results = {
+    userAgent: navigator.userAgent,
+    origin: location.origin,
+    mse: typeof MediaSource !== 'undefined',
+    canPlay: Object.fromEntries(['audio/mpeg', 'audio/mp4; codecs="mp4a.40.2"', 'audio/webm; codecs="opus"', 'application/vnd.apple.mpegurl']
+      .map((t) => [t, document.createElement('audio').canPlayType(t)])),
+    checks: {},
+  }
+  for (const [name, run] of Object.entries(checks)) {
+    try {
+      results.checks[name] = await run()
+    } catch (e) {
+      results.checks[name] = { pass: false, detail: String(e?.message ?? e) }
+    }
+    log(`${name}: ${results.checks[name].pass ? 'PASS' : 'FAIL'} — ${results.checks[name].detail}`)
+  }
+  await invoke('done', { results })
+})()
+</script>
