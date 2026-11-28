@@ -1,0 +1,65 @@
+{
+  "$comment": "Which hosts the proxy reaches and how each service expects to be asked. Shared by the Worker (worker/proxy.ts) and the desktop app's Rust relay; both run worker/proxy-cases.json.",
+  "services": [
+    {
+      "suffixes": ["soundcloud.com", "sndcdn.com", "soundcloud.cloud"],
+      "profile": {
+        "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
+        "origin": "https://soundcloud.com",
+        "referer": "https://soundcloud.com/"
+      }
+    },
+    {
+      "$comment": "Yandex refuses requests that carry a foreign Origin; the Android client sends none.",
+      "suffixes": ["api.music.yandex.net", "storage.mds.yandex.net"],
+      "profile": { "ua": "Yandex-Music-API" }
+    },
+    {
+      "suffixes": ["music.youtube.com", "www.youtube.com", "youtubei.googleapis.com"],
+      "profile": {
+        "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
+        "origin": "https://music.youtube.com",
+        "referer": "https://music.youtube.com/"
+      }
+    },
+    {
+      "suffixes": ["googlevideo.com"],
+      "profile": {
+        "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
+        "origin": "https://www.youtube.com",
+        "referer": "https://www.youtube.com/"
+      }
+    },
+    {
+      "suffixes": ["open.spotify.com", "open.spotifycdn.com", "clienttoken.spotify.com", "api-partner.spotify.com", "spclient.wg.spotify.com", "api.spotify.com"],
+      "profile": {
+        "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
+        "origin": "https://open.spotify.com",
+        "referer": "https://open.spotify.com/"
+      }
+    },
+    { "suffixes": ["lrclib.net"], "profile": {} }
+  ],
+  "pass": [
+    "accept",
+    "accept-language",
+    "authorization",
+    "content-type",
+    "range",
+    "if-none-match",
+    "if-modified-since",
+    "x-goog-authuser",
+    "x-origin",
+    "x-goog-visitor-id",
+    "x-youtube-client-name",
+    "x-youtube-client-version",
+    "x-yandex-music-client",
+    "x-yandex-music-without-invocation-info",
+    "client-token",
+    "app-platform",
+    "spotify-app-version"
+  ],
+  "forbidden": { "x-yc-cookie": "cookie", "x-yc-ua": "user-agent", "x-yc-origin": "origin", "x-yc-referer": "referer" },
+  "drop": ["set-cookie", "access-control-allow-origin", "access-control-allow-credentials", "content-security-policy", "strict-transport-security", "alt-svc", "report-to", "nel"],
+  "soundcloudSuffixes": ["soundcloud.com", "sndcdn.com", "soundcloud.cloud"]
+}

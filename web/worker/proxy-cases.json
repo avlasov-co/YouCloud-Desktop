@@ -1,0 +1,437 @@
+[
+  {
+    "name": "host-not-allowed",
+    "request": {
+      "method": "GET",
+      "url": "https://site.test/x/evil.com/a",
+      "headers": {}
+    },
+    "upstream": [],
+    "expect": {
+      "status": 403,
+      "body": "{\"error\":\"host not allowed: evil.com\"}",
+      "calls": []
+    }
+  },
+  {
+    "name": "foreign-origin",
+    "request": {
+      "method": "GET",
+      "url": "https://site.test/x/api-v2.soundcloud.com/me",
+      "headers": {
+        "origin": "https://other.site"
+      }
+    },
+    "upstream": [],
+    "expect": {
+      "status": 403,
+      "calls": []
+    }
+  },
+  {
+    "name": "x-yc-cookie-becomes-cookie",
+    "request": {
+      "method": "GET",
+      "url": "https://site.test/x/api-v2.soundcloud.com/me?client_id=1",
+      "headers": {
+        "x-yc-cookie": "a=1",
+        "accept": "application/json"
+      }
+    },
+    "upstream": [
+      {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": "{}"
+      }
+    ],
+    "expect": {
+      "status": 200,
+      "headers": {
+        "x-yc-upstream": "200"
+      },
+      "calls": [
+        {
+          "url": "https://api-v2.soundcloud.com/me?client_id=1",
+          "headers": {
+            "cookie": "a=1",
+            "accept": "application/json",
+            "origin": "https://soundcloud.com",
+            "referer": "https://soundcloud.com/"
+          },
+          "absentHeaders": [
+            "x-yc-cookie"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "x-yc-origin-dash-deletes-origin",
+    "request": {
+      "method": "GET",
+      "url": "https://site.test/x/api-v2.soundcloud.com/me",
+      "headers": {
+        "x-yc-origin": "-"
+      }
+    },
+    "upstream": [
+      {
+        "status": 200,
+        "headers": {},
+        "body": ""
+      }
+    ],
+    "expect": {
+      "status": 200,
+      "calls": [
+        {
+          "url": "https://api-v2.soundcloud.com/me",
+          "absentHeaders": [
+            "origin",
+            "x-yc-origin"
+          ],
+          "headers": {
+            "referer": "https://soundcloud.com/"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "service-user-agent",
+    "request": {
+      "method": "GET",
+      "url": "https://site.test/x/api.music.yandex.net/account/status",
+      "headers": {
+        "authorization": "OAuth t"
+      }
+    },
+    "upstream": [
+      {
+        "status": 200,
+        "headers": {},
+        "body": ""
+      }
+    ],
+    "expect": {
+      "status": 200,
+      "calls": [
+        {
+          "url": "https://api.music.yandex.net/account/status",
+          "headers": {
+            "user-agent": "Yandex-Music-API",
+            "authorization": "OAuth t"
+          },
+          "absentHeaders": [
+            "origin",
+            "referer"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "redirect-inside-services-rewritten",
+    "request": {
+      "method": "GET",
+      "url": "https://site.test/x/api-v2.soundcloud.com/a",
+      "headers": {}
+    },
+    "upstream": [
+      {
+        "status": 302,
+        "headers": {
+          "location": "https://api-v2.soundcloud.com/next?a=1"
+        },
+        "body": ""
+      }
+    ],
+    "expect": {
+      "status": 302,
+      "headers": {
+        "location": "/x/api-v2.soundcloud.com/next?a=1"
+      },
+      "calls": [
+        {
+          "url": "https://api-v2.soundcloud.com/a"
+        }
+      ]
+    }
+  },
+  {
+    "name": "redirect-outside-dropped",
+    "request": {
+      "method": "GET",
+      "url": "https://site.test/x/api-v2.soundcloud.com/a",
+      "headers": {}
+    },
+    "upstream": [
+      {
+        "status": 302,
+        "headers": {
+          "location": "https://evil.com/"
+        },
+        "body": ""
+      }
+    ],
+    "expect": {
+      "status": 302,
+      "absentHeaders": [
+        "location"
+      ],
+      "calls": [
+        {
+          "url": "https://api-v2.soundcloud.com/a"
+        }
+      ]
+    }
+  },
+  {
+    "name": "drops-site-bound-headers",
+    "request": {
+      "method": "GET",
+      "url": "https://site.test/x/api-v2.soundcloud.com/a",
+      "headers": {}
+    },
+    "upstream": [
+      {
+        "status": 200,
+        "headers": {
+          "set-cookie": "s=1",
+          "access-control-allow-origin": "https://soundcloud.com",
+          "content-security-policy": "default-src 'none'",
+          "x-kept": "1"
+        },
+        "body": ""
+      }
+    ],
+    "expect": {
+      "status": 200,
+      "headers": {
+        "x-kept": "1"
+      },
+      "absentHeaders": [
+        "set-cookie",
+        "access-control-allow-origin",
+        "content-security-policy"
+      ],
+      "calls": [
+        {
+          "url": "https://api-v2.soundcloud.com/a"
+        }
+      ]
+    }
+  },
+  {
+    "name": "hls-playlist-rewritten",
+    "request": {
+      "method": "GET",
+      "url": "https://site.test/x/cf-hls-media.sndcdn.com/playlist/abc.m3u8",
+      "headers": {}
+    },
+    "upstream": [
+      {
+        "status": 200,
+        "headers": {
+          "content-type": "application/vnd.apple.mpegurl"
+        },
+        "body": "#EXTM3U\n#EXTINF:6,\nhttps://cf-hls-media.sndcdn.com/media/0/seg1.mp3?x=1\n#EXTINF:6,\nhttps://evil.com/seg2.mp3\n"
+      }
+    ],
+    "expect": {
+      "status": 200,
+      "body": "#EXTM3U\n#EXTINF:6,\n/x/cf-hls-media.sndcdn.com/media/0/seg1.mp3?x=1\n#EXTINF:6,\nhttps://evil.com/seg2.mp3\n",
+      "calls": [
+        {
+          "url": "https://cf-hls-media.sndcdn.com/playlist/abc.m3u8"
+        }
+      ]
+    }
+  },
+  {
+    "name": "custom-prefix",
+    "options": {
+      "prefix": "/tok/x/"
+    },
+    "request": {
+      "method": "GET",
+      "url": "https://site.test/tok/x/api-v2.soundcloud.com/a",
+      "headers": {}
+    },
+    "upstream": [
+      {
+        "status": 302,
+        "headers": {
+          "location": "https://api-v2.soundcloud.com/b"
+        },
+        "body": ""
+      }
+    ],
+    "expect": {
+      "status": 302,
+      "headers": {
+        "location": "/tok/x/api-v2.soundcloud.com/b"
+      },
+      "calls": [
+        {
+          "url": "https://api-v2.soundcloud.com/a"
+        }
+      ]
+    }
+  },
+  {
+    "name": "soundcloud-network-error-falls-back",
+    "options": {
+      "fallbackBase": "https://youcloud.inkerror67.workers.dev/x/"
+    },
+    "request": {
+      "method": "GET",
+      "url": "https://site.test/x/api-v2.soundcloud.com/me?client_id=1",
+      "headers": {
+        "origin": "https://site.test",
+        "x-yc-cookie": "a=1",
+        "authorization": "OAuth t"
+      }
+    },
+    "upstream": [
+      {
+        "throws": true
+      },
+      {
+        "status": 200,
+        "headers": {},
+        "body": "ok"
+      }
+    ],
+    "expect": {
+      "status": 200,
+      "body": "ok",
+      "calls": [
+        {
+          "url": "https://api-v2.soundcloud.com/me?client_id=1"
+        },
+        {
+          "url": "https://youcloud.inkerror67.workers.dev/x/api-v2.soundcloud.com/me?client_id=1",
+          "headers": {
+            "x-yc-cookie": "a=1",
+            "authorization": "OAuth t"
+          },
+          "absentHeaders": [
+            "origin",
+            "cookie"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "fallback-reprefixes-playlist",
+    "options": {
+      "fallbackBase": "https://youcloud.inkerror67.workers.dev/x/",
+      "prefix": "/tok/x/"
+    },
+    "request": {
+      "method": "GET",
+      "url": "https://site.test/tok/x/cf-hls-media.sndcdn.com/playlist/a.m3u8",
+      "headers": {}
+    },
+    "upstream": [
+      {
+        "throws": true
+      },
+      {
+        "status": 200,
+        "headers": {
+          "content-type": "application/vnd.apple.mpegurl"
+        },
+        "body": "#EXTM3U\n/x/cf-hls-media.sndcdn.com/media/s.mp3\n"
+      }
+    ],
+    "expect": {
+      "status": 200,
+      "body": "#EXTM3U\n/tok/x/cf-hls-media.sndcdn.com/media/s.mp3\n",
+      "calls": [
+        {
+          "url": "https://cf-hls-media.sndcdn.com/playlist/a.m3u8"
+        },
+        {
+          "url": "https://youcloud.inkerror67.workers.dev/x/cf-hls-media.sndcdn.com/playlist/a.m3u8"
+        }
+      ]
+    }
+  },
+  {
+    "name": "yandex-network-error-no-fallback",
+    "options": {
+      "fallbackBase": "https://youcloud.inkerror67.workers.dev/x/"
+    },
+    "request": {
+      "method": "GET",
+      "url": "https://site.test/x/api.music.yandex.net/account/status",
+      "headers": {}
+    },
+    "upstream": [
+      {
+        "throws": true
+      }
+    ],
+    "expect": {
+      "status": 502,
+      "calls": [
+        {
+          "url": "https://api.music.yandex.net/account/status"
+        }
+      ]
+    }
+  },
+  {
+    "name": "no-fallback-base-is-502",
+    "request": {
+      "method": "GET",
+      "url": "https://site.test/x/api-v2.soundcloud.com/me",
+      "headers": {}
+    },
+    "upstream": [
+      {
+        "throws": true
+      }
+    ],
+    "expect": {
+      "status": 502,
+      "calls": [
+        {
+          "url": "https://api-v2.soundcloud.com/me"
+        }
+      ]
+    }
+  },
+  {
+    "name": "soundcloud-http-error-no-fallback",
+    "options": {
+      "fallbackBase": "https://youcloud.inkerror67.workers.dev/x/"
+    },
+    "request": {
+      "method": "GET",
+      "url": "https://site.test/x/api-v2.soundcloud.com/me",
+      "headers": {}
+    },
+    "upstream": [
+      {
+        "status": 401,
+        "headers": {},
+        "body": "no"
+      }
+    ],
+    "expect": {
+      "status": 401,
+      "calls": [
+        {
+          "url": "https://api-v2.soundcloud.com/me"
+        }
+      ]
+    }
+  }
+]
