@@ -14,8 +14,10 @@ const desktop = path.resolve(here, '..')
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'yc-ytstream-'))
 const win = process.platform === 'win32'
 
+// An installed app (YOUCLOUD_APP) uses the helper bundled beside it: none is built or named then.
+const installed = !!process.env.YOUCLOUD_APP && !process.env.YOUCLOUD_HELPER_BIN
 const helper = process.env.YOUCLOUD_HELPER_BIN ?? path.join(tmp, win ? 'youcloud-helper.exe' : 'youcloud-helper')
-if (!process.env.YOUCLOUD_HELPER_BIN) {
+if (!process.env.YOUCLOUD_HELPER_BIN && !installed) {
   execFileSync(process.env.GO ?? 'go', ['build', '-o', helper, '.'], { cwd: path.resolve(desktop, '../web/helper'), stdio: 'inherit', env: { ...process.env, CGO_ENABLED: '0' } })
 }
 
@@ -64,7 +66,7 @@ const child = spawn(path.join(here, 'selftest.sh'), ['ytstream'], {
   stdio: ['ignore', 'pipe', 'pipe'],
   env: {
     ...process.env,
-    YOUCLOUD_HELPER_BIN: helper,
+    ...(installed ? {} : { YOUCLOUD_HELPER_BIN: helper }),
     YOUCLOUD_HELPER_HOME: path.join(tmp, 'home'),
     YOUCLOUD_YTDLP: fakeYtdlp,
     YOUCLOUD_JS_RUNTIME: 'node:' + process.execPath,

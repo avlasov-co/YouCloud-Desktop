@@ -1,0 +1,40 @@
+# YouCloud Desktop as a Flatpak, from the .deb the CI builds (desktop/src-tauri/target/release/bundle/deb).
+# WebKitGTK comes with the GNOME runtime; its GStreamer needs ffmpeg-full for AAC/MP3/Opus.
+# Build: flatpak-builder --user --install build flatpak/io.github.gxuser7.YouCloud.yml
+id: io.github.gxuser7.YouCloud
+runtime: org.gnome.Platform
+runtime-version: '48'
+sdk: org.gnome.Sdk
+command: youcloud-desktop
+add-extensions:
+  org.freedesktop.Platform.ffmpeg-full:
+    directory: lib/ffmpeg
+    version: '24.08'
+    add-ld-path: .
+cleanup-commands:
+  - mkdir -p /app/lib/ffmpeg
+finish-args:
+  - --share=network
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --socket=pulseaudio
+  - --device=dri
+  # The status in Discord: its local channel (the helper's discord-ipc-N).
+  - --filesystem=xdg-run/discord-ipc-0
+  - --filesystem=xdg-run/discord-ipc-1
+modules:
+  - name: youcloud
+    buildsystem: simple
+    sources:
+      - type: file
+        path: ../src-tauri/target/release/bundle/deb/YouCloud_0.1.0_amd64.deb
+        dest-filename: youcloud.deb
+    build-commands:
+      - ar -x youcloud.deb
+      - tar -xf data.tar.gz
+      - install -Dm755 usr/bin/youcloud-desktop /app/bin/youcloud-desktop
+      - install -Dm755 usr/bin/youcloud-helper /app/bin/youcloud-helper
+      - install -Dm644 usr/share/applications/YouCloud.desktop /app/share/applications/io.github.gxuser7.YouCloud.desktop
+      - sed -i 's/^Icon=.*/Icon=io.github.gxuser7.YouCloud/' /app/share/applications/io.github.gxuser7.YouCloud.desktop
+      - for s in 32x32 128x128 256x256@2; do install -Dm644 usr/share/icons/hicolor/$s/apps/youcloud-desktop.png /app/share/icons/hicolor/$s/apps/io.github.gxuser7.YouCloud.png; done

@@ -15,6 +15,8 @@ export const triples = {
   'x86_64-pc-windows-msvc': { goos: 'windows', goarch: 'amd64', ext: '.exe' },
   'aarch64-apple-darwin': { goos: 'darwin', goarch: 'arm64', ext: '' },
   'x86_64-apple-darwin': { goos: 'darwin', goarch: 'amd64', ext: '' },
+  // Tauri's universal Mac build wants one sidecar for both processors: lipo of the two (on a Mac).
+  'universal-apple-darwin': { slices: ['aarch64-apple-darwin', 'x86_64-apple-darwin'], ext: '' },
 }
 
 export function hostTriple() {
@@ -30,6 +32,11 @@ export function build(triple, out) {
   if (!t) throw new Error(`unknown target ${triple}`)
   fs.mkdirSync(out, { recursive: true })
   const file = path.join(out, `youcloud-helper-${triple}${t.ext}`)
+  if (t.slices) {
+    const parts = t.slices.map((s) => build(s, out))
+    execFileSync('lipo', ['-create', '-output', file, ...parts], { stdio: 'inherit' })
+    return file
+  }
   execFileSync(process.env.GO ?? 'go', ['build', '-trimpath', '-buildvcs=false', '-ldflags=-s -w', '-o', file, '.'], {
     cwd: path.resolve(here, '../../web/helper'),
     env: { ...process.env, CGO_ENABLED: '0', GOOS: t.goos, GOARCH: t.goarch },

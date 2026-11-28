@@ -1,0 +1,31 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "build": {
+    "beforeBuildCommand": "npm --prefix ../web run build && node scripts/build-sidecars.mjs"
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["deb", "rpm", "nsis", "dmg", "app"],
+    "category": "Music",
+    "shortDescription": "SoundCloud, Yandex Music, YouTube Music and Spotify in one player",
+    "longDescription": "YouCloud for the desktop: the YouCloud site in the system webview, reaching the music services from your own IP, with YouTube's sound through yt-dlp and your status in Discord.",
+    "publisher": "GXUser7",
+    "license": "GPL-3.0-only",
+    "copyright": "GNU GPL v3.0",
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
+    "externalBin": ["binaries/youcloud-helper"],
+    "linux": {
+      "deb": {
+        "depends": ["libwebkit2gtk-4.1-0", "gstreamer1.0-plugins-good", "gstreamer1.0-plugins-bad", "gstreamer1.0-libav"]
+      },
+      "rpm": {
+        "depends": ["webkit2gtk4.1", "gstreamer1-plugins-good", "gstreamer1-plugins-bad-free", "gstreamer1-libav"]
+      }
+    },
+    "windows": {
+      "webviewInstallMode": { "type": "downloadBootstrapper" },
+      "nsis": { "installMode": "currentUser" }
+    },
+    "macOS": { "minimumSystemVersion": "12.0" }
+  }
+}

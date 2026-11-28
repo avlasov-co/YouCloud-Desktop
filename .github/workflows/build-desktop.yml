@@ -1,0 +1,132 @@
+name: Build desktop
+
+# YouCloud Desktop (desktop/) on Linux, Windows and macOS: the webview spike's gating checks, the
+# Rust, Go and site tests, the app's self-tests, then the installers. A desktop-v* tag publishes
+# them to a GitHub release.
+on:
+  workflow_dispatch:
+  push:
+    branches: ["**"]
+    tags: ["desktop-v*"]
+    paths: ["desktop/**", "web/**", ".github/workflows/build-desktop.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, target: x86_64-unknown-linux-gnu, bundles: "deb,rpm" }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, bundles: "deb,rpm" }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, bundles: nsis }
+          - { os: macos-latest, target: universal-apple-darwin, bundles: dmg }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: web/helper/go.mod
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target == 'universal-apple-darwin' && 'aarch64-apple-darwin,x86_64-apple-darwin' || matrix.target }}
+
+      - name: Linux webview, media and test display
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev \
+            gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav \
+            xvfb dbus-x11 ffmpeg
+
+      - name: ffmpeg for the spike's fixtures
+        if: runner.os != 'Linux'
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then brew install ffmpeg; else choco install ffmpeg -y --no-progress; fi
+
+      - name: Install
+        run: |
+          npm ci --prefix web
+          npm ci --prefix desktop
+
+      - name: Site and Worker tests
+        run: |
+          npm --prefix web run check
+          npm --prefix web run test:regressions
+
+      - name: Helper tests
+        working-directory: web/helper
+        run: go test ./...
+
+      - name: Rust tests
+        working-directory: desktop/src-tauri
+        run: |
+          npm --prefix ../../web run build
+          cargo test
+
+      # Fails on any check the design depends on (docs/desktop/webview-matrix.md).
+      - name: Webview capability spike
+        run: desktop/spike/run.sh
+
+      - name: App self-tests
+        run: |
+          desktop/scripts/selftest.sh shell bridge logins sc-writes
+          node desktop/scripts/ytstream-test.mjs
+          node desktop/scripts/sidecars-test.mjs
+
+      - name: Second instance
+        if: runner.os == 'Linux'
+        run: desktop/scripts/second-instance-test.sh
+
+      - name: Installers
+        working-directory: desktop
+        run: |
+          node scripts/build-sidecars.mjs --target ${{ matrix.target }}
+          npx tauri build --config src-tauri/tauri.bundle.json --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: youcloud-desktop-${{ matrix.target }}
+          path: |
+            desktop/src-tauri/target/${{ matrix.target }}/release/bundle/deb/*.deb
+            desktop/src-tauri/target/${{ matrix.target }}/release/bundle/rpm/*.rpm
+            desktop/src-tauri/target/${{ matrix.target }}/release/bundle/nsis/*.exe
+            desktop/src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/desktop-v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" dist/* --title "YouCloud Desktop ${TAG#desktop-v}" --generate-notes --repo "$GITHUB_REPOSITORY"
+          fi

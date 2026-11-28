@@ -1,0 +1,20 @@
+{
+  "name": "youcloud-desktop",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "tauri dev",
+    "build": "tauri build --config src-tauri/tauri.bundle.json",
+    "sidecars": "node scripts/build-sidecars.mjs",
+    "test": "cd src-tauri && cargo test",
+    "selftest": "scripts/selftest.sh",
+    "test:spike": "spike/run.sh",
+    "test:ytstream": "node scripts/ytstream-test.mjs",
+    "test:sidecars": "node scripts/sidecars-test.mjs",
+    "test:second-instance": "scripts/second-instance-test.sh"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.0"
+  }
+}
