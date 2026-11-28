@@ -14,6 +14,6 @@ for name in "$@"; do
   phases="$(sed -n '1s|^// phases: \([0-9]*\).*|\1|p' "$here/selftest/$name.js")"
   for phase in $(seq 1 "${phases:-1}"); do
     echo "selftest: $name (phase $phase)"
-    YOUCLOUD_PROFILE="$profile" YOUCLOUD_SELFTEST="$here/selftest/$name.js" YOUCLOUD_SELFTEST_PHASE="$phase" timeout 120 $run
+    YOUCLOUD_PROFILE="$profile" YOUCLOUD_SELFTEST="$here/selftest/$name.js" YOUCLOUD_SELFTEST_PHASE="$phase" YOUCLOUD_SELFTEST_FIXTURES=1 timeout 120 $run
   done
 done

@@ -20,7 +20,7 @@ use url::Url;
 
 use crate::{
     app::AppState,
-    cookies,
+    cookies, logins,
     relay::UpstreamRequest,
     youtube_auth,
 };
@@ -260,6 +260,14 @@ async fn fetch(app: &AppHandle, state: &AppState, mut req: FetchRequest) -> Answ
             Err(e) => return Answer::error(e),
         };
         let spotify = Url::parse(&ask.url).ok().and_then(|u| u.host_str().map(|h| SPOTIFY_HOSTS.contains(&h))).unwrap_or(false);
+        let mut ask = ask;
+        if spotify {
+            let session = state.logins.spotify.lock().unwrap().clone();
+            if logins::apply_spotify_session(&mut ask, session.as_ref(), logins::now_ms()).is_err() {
+                return Answer { status: Some(401), body: Some(r#"{"error":"Spotify session expired"}"#.into()), ..Default::default() };
+            }
+        }
+        let credentials = ask.headers.contains_key("authorization") || ask.headers.contains_key("cookie");
         let method = ask.method.clone();
         let from = ask.url.clone();
         let reply = match tokio::time::timeout(Duration::from_secs(45), state.relay.forward_with(ask, allowed)).await {
@@ -267,11 +275,19 @@ async fn fetch(app: &AppHandle, state: &AppState, mut req: FetchRequest) -> Answ
             Ok(Err(e)) => return Answer::error(e.to_string()),
             Err(_) => return Answer::error("timed out"),
         };
-        // Redirects are followed, as the browser's fetch would, within the allowed hosts; Spotify's
-        // are the site's to see (Task 5b follows its same-origin ones).
+        // Redirects are followed, as the browser's fetch would, within the allowed hosts. Spotify's
+        // only within one origin and only without credentials (Masaki); others are the site's to see.
         let location = reply.headers.get(http::header::LOCATION).and_then(|v| v.to_str().ok()).map(str::to_owned);
+        let same_origin = |next: &Url| Url::parse(&from).map(|f| f.origin() == next.origin()).unwrap_or(false);
+        let next = location.as_deref().and_then(|l| Url::parse(&from).ok()?.join(l).ok());
+        if spotify && !credentials && (method == Method::GET || method == Method::HEAD) && (300..400).contains(&reply.status) && reply.status != 304 {
+            if let Some(next) = next.clone().filter(same_origin) {
+                req.url = next.into();
+                continue;
+            }
+        }
         if !spotify && (300..400).contains(&reply.status) && reply.status != 304 {
-            if let Some(next) = location.and_then(|l| Url::parse(&from).ok()?.join(&l).ok()) {
+            if let Some(next) = next {
                 if !matches!(reply.status, 307 | 308) || method == Method::GET || method == Method::HEAD {
                     if !matches!(reply.status, 307 | 308) {
                         req.method = Some("GET".into());
@@ -302,9 +318,10 @@ async fn fetch(app: &AppHandle, state: &AppState, mut req: FetchRequest) -> Answ
 
 #[tauri::command]
 pub async fn yc_call(app: AppHandle, name: String, args: Option<Value>) -> Result<Answer, ()> {
-    let _ = args;
+    if let Some(answer) = logins::call(&app, &name, args.as_ref()).await {
+        return Ok(answer);
+    }
     Ok(match name.as_str() {
-        "yt-account" => Answer::value(youtube_auth::signed_in(&Jar(cookies::for_url(&app, "https://www.youtube.com/").await))),
         "yt-cookies" => {
             let mut names: Vec<String> = Vec::new();
             for url in ["https://www.youtube.com/", "https://music.youtube.com/"] {

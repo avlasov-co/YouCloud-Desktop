@@ -58,3 +58,52 @@ pub fn selftest_done(ok: bool, results: serde_json::Value) {
     }
     std::process::exit(if ok { 0 } else { 1 });
 }
+
+/// The windows open now, by label: a self-test sees sign-in windows come and go.
+#[tauri::command]
+pub fn selftest_windows(app: tauri::AppHandle) -> Vec<String> {
+    use tauri::Manager;
+    app.webview_windows().into_keys().collect()
+}
+
+/// Pages that behave as the services' do where sign-ins are concerned (YOUCLOUD_SELFTEST_FIXTURES):
+/// a sign-in that leaves the session cookie, a site whose page sends its API the token, Yandex's
+/// return with #access_token. Served on 127.0.0.1; returns the base address.
+pub async fn fixtures() -> std::io::Result<String> {
+    use axum::{
+        http::header,
+        response::{Html, IntoResponse},
+        routing::get,
+        Router,
+    };
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?;
+    let base = format!("http://127.0.0.1:{}", listener.local_addr()?.port());
+    let page = |cookie: Option<&'static str>, body: String| {
+        let mut headers = axum::http::HeaderMap::new();
+        if let Some(c) = cookie {
+            headers.insert(header::SET_COOKIE, c.parse().unwrap());
+        }
+        (headers, Html(body)).into_response()
+    };
+    let b = base.clone();
+    let app = Router::new()
+        .route("/sc/signin", get(move || async move { page(Some("oauth_token=newtok; Path=/; Max-Age=3600"), "<p>SoundCloud: signed in</p>".into()) }))
+        .route("/sc/discover", {
+            let b = b.clone();
+            get(move || async move { page(None, format!("<script>fetch('{b}/sc-api/me', {{ headers: {{ Authorization: 'OAuth renewed' }} }})</script>")) })
+        })
+        .route("/ya/authorize", get(move || async move { page(None, "<script>location.href = 'https://ya-return.test/#access_token=T&token_type=bearer&expires_in=31536000'</script>".into()) }))
+        .route("/yt/login", get(move || async move { page(Some("SAPISID=s1; Path=/; Max-Age=3600"), "<p>Google: signed in</p>".into()) }))
+        .route("/sp/login", get(move || async move { page(Some("sp_dc=abc; Path=/; Max-Age=3600; HttpOnly"), "<script>location.href = '/sp/'</script>".into()) }))
+        .route("/sp/", {
+            let b = b.clone();
+            get(move || async move {
+                page(None, format!("<script>const x = new XMLHttpRequest(); x.open('GET', '{b}/sp-api/v1/me'); x.setRequestHeader('authorization', 'Bearer X' + Date.now()); x.setRequestHeader('client-token', 'Y'); x.send()</script>"))
+            })
+        })
+        .fallback(|| async { "{}" });
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    Ok(base)
+}

@@ -10,6 +10,7 @@
     "allow-yc-call",
     "allow-selftest-done",
     "allow-selftest-phase",
-    "allow-selftest-cookie"
+    "allow-selftest-cookie",
+    "allow-selftest-windows"
   ]
 }

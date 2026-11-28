@@ -6,6 +6,7 @@ use tauri::{webview::PageLoadEvent, Manager, WebviewUrl, WebviewWindowBuilder};
 
 use crate::{
     bridge::{self, Bridge},
+    logins::{Logins, Services},
     loopback::{self, Loopback},
     policy::Policy,
     relay::{Relay, Reqwest},
@@ -22,6 +23,14 @@ pub struct AppState {
     pub relay: Arc<Relay>,
     pub loopback: Loopback,
     pub bridge: Bridge,
+    pub logins: Logins,
+    pub services: Services,
+}
+
+/// Where the webviews keep their data: YOUCLOUD_PROFILE (tests), else Tauri's default. Every
+/// window uses the same one, so a sign-in window's cookies are the main window's.
+pub fn data_dir() -> Option<PathBuf> {
+    std::env::var_os("YOUCLOUD_PROFILE").map(PathBuf::from)
 }
 
 /// The page half of the bridge, run before the site's own scripts.
@@ -52,12 +61,18 @@ pub fn run() {
             bridge::yc_call,
             selftest::selftest_done,
             selftest::selftest_phase,
-            selftest::selftest_cookie
+            selftest::selftest_cookie,
+            selftest::selftest_windows
         ])
         .setup(move |app| {
             let relay = Arc::new(Relay::new(Policy::load(), Arc::new(Reqwest::new()), Some(FALLBACK.into())));
             let loopback = tauri::async_runtime::block_on(loopback::start(relay.clone(), origins()))?;
-            app.manage(AppState { relay, loopback, bridge: Bridge::default() });
+            let services = if selftest.is_some() && std::env::var_os("YOUCLOUD_SELFTEST_FIXTURES").is_some() {
+                Services::fixture(&tauri::async_runtime::block_on(selftest::fixtures())?)
+            } else {
+                Services::real()
+            };
+            app.manage(AppState { relay, loopback, bridge: Bridge::default(), logins: Logins::default(), services });
 
             let mut window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("YouCloud")
@@ -65,8 +80,8 @@ pub fn run() {
                 .min_inner_size(960.0, 600.0)
                 .use_https_scheme(true)
                 .initialization_script(BRIDGE_JS);
-            if let Some(dir) = std::env::var_os("YOUCLOUD_PROFILE") {
-                window = window.data_directory(PathBuf::from(dir));
+            if let Some(dir) = data_dir() {
+                window = window.data_directory(dir);
             }
             if let Some(script) = selftest.clone() {
                 window = window.on_page_load(move |w, p| {

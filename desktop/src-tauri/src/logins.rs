@@ -1,0 +1,452 @@
+//! Signing in to the services and keeping their sessions, the way Masaki does
+//! (src/main/youcloud.ts) — but Tauri can't see a webview's requests or watch its cookies, so:
+//! a sign-in window is polled for the session cookie its site sets; tokens a site sends its API
+//! are noted by desktop/src/capture.js in the app's own window on that site; Yandex's token is
+//! taken from the return address before that page loads (on_navigation).
+//!
+//! Spotify's token never reaches the site: it gets an opaque handle, swapped for the real
+//! headers here (apply_spotify_session) on requests to Spotify's API only.
+
+use std::{
+    sync::Mutex,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
+
+use base64::Engine;
+use http::HeaderValue;
+use serde::Deserialize;
+use serde_json::Value;
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use url::Url;
+
+use crate::{
+    app::{data_dir, AppState},
+    bridge::{Answer, Jar, Token},
+    cookies, youtube_auth,
+};
+
+const LOGIN_WINDOW: Duration = Duration::from_secs(15 * 60);
+const RENEW_TIMEOUT: Duration = Duration::from_secs(25);
+const SPOTIFY_API: [&str; 3] = ["api-partner.spotify.com", "spclient.wg.spotify.com", "api.spotify.com"];
+const SPOTIFY_LIFETIME_MS: u64 = 45 * 60_000;
+/// Google turns away sign-ins it takes for an embedded webview; as a browser it lets them in.
+const FIREFOX_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0";
+const CAPTURE_JS: &str = include_str!("../../src/capture.js");
+
+/// Where each service signs in and keeps its session. Real ones, or a self-test's fixtures.
+#[derive(Debug, Clone)]
+pub struct Services {
+    pub sc_site: Url,
+    pub sc_login: Url,
+    pub sc_cookie: Url,
+    pub ya_login: Url,
+    pub ya_return_hosts: Vec<String>,
+    pub yt_login: Url,
+    pub yt_cookie: Url,
+    pub sp_site: Url,
+    pub sp_login: Url,
+    pub sp_cookie: Url,
+    /// Address prefixes whose requests carry a token worth noting: SoundCloud's API, Spotify's.
+    pub capture_sc: Vec<String>,
+    pub capture_sp: Vec<String>,
+}
+
+fn u(s: &str) -> Url {
+    s.parse().expect("service url")
+}
+
+impl Services {
+    pub fn real() -> Services {
+        Services {
+            sc_site: u("https://soundcloud.com/discover"),
+            sc_login: u("https://soundcloud.com/signin"),
+            sc_cookie: u("https://soundcloud.com/"),
+            // Yandex Music's Android client id; Yandex ID returns to music.yandex.ru with #access_token.
+            ya_login: u("https://oauth.yandex.ru/authorize?response_type=token&client_id=23cabbbdc6cd418abb4b39c32c41195d"),
+            ya_return_hosts: vec!["music.yandex.ru".into(), "music.yandex.com".into()],
+            yt_login: u("https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fmusic.youtube.com%2F"),
+            yt_cookie: u("https://www.youtube.com/"),
+            sp_site: u("https://open.spotify.com/"),
+            sp_login: u("https://accounts.spotify.com/login?continue=https%3A%2F%2Fopen.spotify.com%2F"),
+            sp_cookie: u("https://open.spotify.com/"),
+            capture_sc: vec!["https://api-v2.soundcloud.com/".into()],
+            capture_sp: SPOTIFY_API.iter().map(|h| format!("https://{h}/")).collect(),
+        }
+    }
+
+    /// The self-test's fixture pages under [base] (selftest.rs).
+    pub fn fixture(base: &str) -> Services {
+        Services {
+            sc_site: u(&format!("{base}/sc/discover")),
+            sc_login: u(&format!("{base}/sc/signin")),
+            sc_cookie: u(&format!("{base}/")),
+            ya_login: u(&format!("{base}/ya/authorize")),
+            ya_return_hosts: vec!["ya-return.test".into()],
+            yt_login: u(&format!("{base}/yt/login")),
+            yt_cookie: u(&format!("{base}/")),
+            sp_site: u(&format!("{base}/sp/")),
+            sp_login: u(&format!("{base}/sp/login")),
+            sp_cookie: u(&format!("{base}/")),
+            capture_sc: vec![format!("{base}/sc-api/")],
+            capture_sp: vec![format!("{base}/sp-api/")],
+        }
+    }
+
+    fn capture_script(&self) -> String {
+        let cfg = serde_json::json!({ "sc": self.capture_sc, "sp": self.capture_sp });
+        format!("window.__ycCapture = {cfg};\n{CAPTURE_JS}")
+    }
+}
+
+/// Yandex's token and its lifetime in seconds, when [url] is Yandex Music's return with one.
+pub fn yandex_token_from(url: &Url, hosts: &[&str]) -> Option<(String, u64)> {
+    if url.scheme() != "https" || !hosts.contains(&url.host_str()?) {
+        return None;
+    }
+    let pairs: Vec<(String, String)> = url::form_urlencoded::parse(url.fragment()?.as_bytes()).into_owned().collect();
+    let token = pairs.iter().find(|(k, _)| k == "access_token").map(|(_, v)| v.clone()).filter(|t| !t.is_empty())?;
+    let expires = pairs.iter().find(|(k, _)| k == "expires_in").and_then(|(_, v)| v.parse().ok()).unwrap_or(0);
+    Some((token, expires))
+}
+
+#[derive(Debug, Clone)]
+pub struct SpotifySession {
+    /// What the site holds instead of the token.
+    pub handle: String,
+    pub token: String,
+    pub client_token: String,
+    /// Milliseconds since the epoch.
+    pub expires_at: u64,
+}
+
+/// A session for [token]: 45 minutes, or sooner where the token says so (a JWT's exp).
+pub fn session_from(token: &str, client_token: &str, now_ms: u64) -> SpotifySession {
+    let mut expires_at = now_ms + SPOTIFY_LIFETIME_MS;
+    let claims = token.split('.').nth(1).and_then(|c| base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(c.trim_end_matches('=')).ok());
+    if let Some(exp) = claims.and_then(|c| serde_json::from_slice::<Value>(&c).ok()).and_then(|v| v["exp"].as_u64()) {
+        expires_at = expires_at.min(exp * 1000);
+    }
+    let handle = format!("desktop-sp-{}", hex::encode(rand::random::<[u8; 16]>()));
+    SpotifySession { handle, token: token.into(), client_token: client_token.into(), expires_at }
+}
+
+/// Swaps the site's handle for the real Spotify headers — only to Spotify's API, only while the
+/// session holds. A request with no handle is left as it is.
+pub fn apply_spotify_session(req: &mut crate::relay::UpstreamRequest, session: Option<&SpotifySession>, now_ms: u64) -> Result<(), String> {
+    let handle = match req.headers.get("authorization").and_then(|v| v.to_str().ok()).and_then(|a| a.strip_prefix("Bearer ")) {
+        Some(h) if h.starts_with("desktop-sp-") => h.to_owned(),
+        _ => return Ok(()),
+    };
+    let host = Url::parse(&req.url).ok().and_then(|u| u.host_str().map(str::to_owned)).unwrap_or_default();
+    let s = session.filter(|s| SPOTIFY_API.contains(&host.as_str()) && s.handle == handle && s.expires_at > now_ms).ok_or("Spotify session expired")?;
+    req.headers.insert("authorization", HeaderValue::from_str(&format!("Bearer {}", s.token)).map_err(|e| e.to_string())?);
+    req.headers.insert("client-token", HeaderValue::from_str(&s.client_token).map_err(|e| e.to_string())?);
+    Ok(())
+}
+
+pub fn now_ms() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+}
+
+#[derive(Default)]
+pub struct Logins {
+    pub spotify: Mutex<Option<SpotifySession>>,
+    /// One renewal at a time per service: a second caller waits for the first and reads its result.
+    sc_renewal: tokio::sync::Mutex<()>,
+    sp_renewal: tokio::sync::Mutex<()>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Captured {
+    sc_auth: Option<String>,
+    sp_auth: Option<String>,
+    sp_client: Option<String>,
+}
+
+fn spotify_answer(s: &SpotifySession) -> Value {
+    serde_json::json!({ "token": s.handle, "clientToken": "desktop", "expiresAt": s.expires_at })
+}
+
+/// A token for the page: told now, or kept for its next hello when there is no page.
+fn hand_over(app: &AppHandle, token: Token) {
+    match app.get_webview_window("main") {
+        Some(w) => {
+            let _ = w.emit_to("main", "yc:token", token);
+        }
+        None => app.state::<AppState>().bridge.waiting.lock().unwrap().push(token),
+    }
+}
+
+fn close(app: &AppHandle, label: &str) {
+    if let Some(w) = app.get_webview_window(label) {
+        let _ = w.close();
+    }
+}
+
+struct Spec<'a> {
+    label: &'a str,
+    url: Url,
+    visible: bool,
+    capture: Option<String>,
+    user_agent: Option<&'a str>,
+    navigation: Option<Box<dyn Fn(&Url) -> bool + Send + 'static>>,
+}
+
+/// An app window on a service's site, sharing the main window's cookie store. Shown and focused
+/// if it is already open.
+fn open(app: &AppHandle, spec: Spec<'_>) -> Result<WebviewWindow, String> {
+    if let Some(w) = app.get_webview_window(spec.label) {
+        if spec.visible {
+            let _ = w.show();
+            let _ = w.set_focus();
+        }
+        return Ok(w);
+    }
+    let mut b = WebviewWindowBuilder::new(app, spec.label, WebviewUrl::External(spec.url))
+        .title("YouCloud")
+        .inner_size(520.0, 720.0)
+        .visible(spec.visible);
+    if let Some(dir) = data_dir() {
+        b = b.data_directory(dir);
+    }
+    if let Some(script) = spec.capture {
+        b = b.initialization_script(script);
+    }
+    if let Some(ua) = spec.user_agent {
+        b = b.user_agent(ua);
+    }
+    if let Some(nav) = spec.navigation {
+        b = b.on_navigation(nav);
+    }
+    b.build().map_err(|e| e.to_string())
+}
+
+async fn cookie(app: &AppHandle, url: &Url, name: &str) -> Option<String> {
+    let jar = Jar(cookies::for_url(app, url.as_str()).await);
+    jar.get(name).map(|v| percent_decode(v))
+}
+
+fn percent_decode(v: &str) -> String {
+    url::form_urlencoded::parse(format!("v={}", v.replace('+', "%2B")).as_bytes()).next().map(|(_, v)| v.into_owned()).unwrap_or_else(|| v.to_owned())
+}
+
+/// What capture.js noted in [w] so far.
+async fn captured(w: &WebviewWindow) -> Captured {
+    let (tx, rx) = tokio::sync::oneshot::channel::<String>();
+    let tx = Mutex::new(Some(tx));
+    // On Windows a script's exception is dropped silently: it must answer either way.
+    let script = "(() => { try { return JSON.stringify(window.__ycCaptured || {}) } catch (e) { return '{}' } })()";
+    if w.eval_with_callback(script, move |s| {
+        if let Some(tx) = tx.lock().unwrap().take() {
+            let _ = tx.send(s);
+        }
+    })
+    .is_err()
+    {
+        return Captured::default();
+    }
+    let Ok(Ok(raw)) = tokio::time::timeout(Duration::from_secs(2), rx).await else { return Captured::default() };
+    // The callback gets the result JSON-encoded: here a string holding JSON.
+    serde_json::from_str::<String>(&raw).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+}
+
+/// Runs [step] every [every] until it says done, [label]'s window goes, or [limit] passes.
+async fn poll<F, Fut>(app: &AppHandle, label: &str, every: Duration, limit: Duration, mut step: F) -> bool
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = bool>,
+{
+    let start = Instant::now();
+    while start.elapsed() < limit {
+        tokio::time::sleep(every).await;
+        if app.get_webview_window(label).is_none() {
+            return false;
+        }
+        if step().await {
+            return true;
+        }
+    }
+    false
+}
+
+fn services(app: &AppHandle) -> Services {
+    app.state::<AppState>().services.clone()
+}
+
+/// The sign-in and session calls (`yc_call`); None for a name that isn't one of them.
+pub async fn call(app: &AppHandle, name: &str, args: Option<&Value>) -> Option<Answer> {
+    let stale = args.and_then(|a| a.get("stale")).and_then(Value::as_str).unwrap_or("").to_owned();
+    Some(match name {
+        "sc-login" => sc_login(app),
+        "sc-token" => Answer::value(cookie(app, &services(app).sc_cookie, "oauth_token").await),
+        "sc-renew" => Answer::value(sc_renew(app, &stale).await),
+        "ya-login" => ya_login(app),
+        "yt-login" => yt_login(app),
+        "yt-account" => Answer::value(youtube_auth::signed_in(&Jar(cookies::for_url(app, services(app).yt_cookie.as_str()).await))),
+        "sp-login" => sp_login(app),
+        "sp-token" => Answer::value(cookie(app, &services(app).sp_cookie, "sp_dc").await.is_some()),
+        "sp-renew" => Answer::value(sp_renew(app, &stale).await.map(|s| spotify_answer(&s))),
+        _ => return None,
+    })
+}
+
+fn sc_login(app: &AppHandle) -> Answer {
+    let s = services(app);
+    if let Err(e) = open(app, Spec { label: "login-sc", url: s.sc_login.clone(), visible: true, capture: None, user_agent: None, navigation: None }) {
+        return Answer::error(e);
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        // SoundCloud keeps its session in the cookie oauth_token once signed in.
+        let done = poll(&app, "login-sc", Duration::from_secs(1), LOGIN_WINDOW, || {
+            let app = app.clone();
+            let url = s.sc_cookie.clone();
+            async move {
+                match cookie(&app, &url, "oauth_token").await {
+                    Some(token) => {
+                        hand_over(&app, Token { kind: "sc-token".into(), token, expires_in: None, client_token: None, expires_at: None });
+                        true
+                    }
+                    None => false,
+                }
+            }
+        })
+        .await;
+        if done {
+            close(&app, "login-sc");
+        }
+    });
+    Answer::value(true)
+}
+
+/// A token other than [stale]: the cookie, if soundcloud.com renewed it; else its site in a hidden
+/// window, which renews the session and sends its API the new token. None: only a sign-in helps.
+async fn sc_renew(app: &AppHandle, stale: &str) -> Option<String> {
+    let logins = &app.state::<AppState>().logins;
+    let _one = logins.sc_renewal.lock().await;
+    let s = services(app);
+    if let Some(now) = cookie(app, &s.sc_cookie, "oauth_token").await.filter(|t| t != stale) {
+        return Some(now);
+    }
+    let w = open(app, Spec { label: "renew-sc", url: s.sc_site.clone(), visible: false, capture: Some(s.capture_script()), user_agent: None, navigation: None }).ok()?;
+    let found: Mutex<Option<String>> = Mutex::new(None);
+    poll(app, "renew-sc", Duration::from_millis(500), RENEW_TIMEOUT, || async {
+        let token = match captured(&w).await.sc_auth.filter(|t| t != stale) {
+            Some(t) => Some(t),
+            None => cookie(app, &s.sc_cookie, "oauth_token").await.filter(|t| t != stale),
+        };
+        let done = token.is_some();
+        *found.lock().unwrap() = token;
+        done
+    })
+    .await;
+    close(app, "renew-sc");
+    found.into_inner().unwrap()
+}
+
+fn ya_login(app: &AppHandle) -> Answer {
+    let s = services(app);
+    let handle = app.clone();
+    let hosts = s.ya_return_hosts.clone();
+    let navigation = Box::new(move |url: &Url| {
+        let hosts: Vec<&str> = hosts.iter().map(String::as_str).collect();
+        let Some((token, expires)) = yandex_token_from(url, &hosts) else { return true };
+        let app = handle.clone();
+        tauri::async_runtime::spawn(async move {
+            hand_over(&app, Token { kind: "ya-token".into(), token, expires_in: Some(expires), client_token: None, expires_at: None });
+            close(&app, "login-ya");
+        });
+        // The token is all that's wanted: the page it would open never loads.
+        false
+    });
+    match open(app, Spec { label: "login-ya", url: s.ya_login, visible: true, capture: None, user_agent: None, navigation: Some(navigation) }) {
+        Ok(_) => Answer::value(true),
+        Err(e) => Answer::error(e),
+    }
+}
+
+fn yt_login(app: &AppHandle) -> Answer {
+    let s = services(app);
+    if let Err(e) = open(app, Spec { label: "login-yt", url: s.yt_login.clone(), visible: true, capture: None, user_agent: Some(FIREFOX_UA), navigation: None }) {
+        return Answer::error(e);
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let done = poll(&app, "login-yt", Duration::from_secs(1), LOGIN_WINDOW, || {
+            let app = app.clone();
+            let url = s.yt_cookie.clone();
+            async move { youtube_auth::signed_in(&Jar(cookies::for_url(&app, url.as_str()).await)) }
+        })
+        .await;
+        if done {
+            // Signed in to Google: YouTube is "signed in" for the site now — it should look again.
+            let _ = app.emit_to("main", "yc:event", serde_json::json!({ "kind": "session", "service": "yt" }));
+            tokio::time::sleep(Duration::from_millis(1500)).await;
+            close(&app, "login-yt");
+        }
+    });
+    Answer::value(true)
+}
+
+/// A session from what capture.js noted in [w], once Spotify's own cookie says it is signed in.
+async fn spotify_from(app: &AppHandle, w: &WebviewWindow, cookie_url: &Url) -> Option<SpotifySession> {
+    let c = captured(w).await;
+    let (token, client) = (c.sp_auth?, c.sp_client?);
+    cookie(app, cookie_url, "sp_dc").await?;
+    Some(session_from(&token, &client, now_ms()))
+}
+
+fn sp_login(app: &AppHandle) -> Answer {
+    let s = services(app);
+    let w = match open(app, Spec { label: "login-sp", url: s.sp_login.clone(), visible: true, capture: Some(s.capture_script()), user_agent: None, navigation: None }) {
+        Ok(w) => w,
+        Err(e) => return Answer::error(e),
+    };
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let done = poll(&app, "login-sp", Duration::from_millis(500), LOGIN_WINDOW, || async {
+            let Some(session) = spotify_from(&app, &w, &s.sp_cookie).await else { return false };
+            let answer = spotify_answer(&session);
+            *app.state::<AppState>().logins.spotify.lock().unwrap() = Some(session);
+            hand_over(&app, Token {
+                kind: "sp-token".into(),
+                token: answer["token"].as_str().unwrap_or_default().into(),
+                expires_in: None,
+                client_token: Some("desktop".into()),
+                expires_at: answer["expiresAt"].as_u64(),
+            });
+            true
+        })
+        .await;
+        if done {
+            close(&app, "login-sp");
+        }
+    });
+    Answer::value(true)
+}
+
+/// The session in place of [stale]: the one held, if it isn't that one and has a minute left;
+/// else Spotify's site in a hidden window, whose page asks its API with a fresh token.
+async fn sp_renew(app: &AppHandle, stale: &str) -> Option<SpotifySession> {
+    let logins = &app.state::<AppState>().logins;
+    let _one = logins.sp_renewal.lock().await;
+    if let Some(s) = logins.spotify.lock().unwrap().clone().filter(|s| s.handle != stale && s.expires_at > now_ms() + 60_000) {
+        return Some(s);
+    }
+    let s = services(app);
+    cookie(app, &s.sp_cookie, "sp_dc").await?;
+    let w = open(app, Spec { label: "renew-sp", url: s.sp_site.clone(), visible: false, capture: Some(s.capture_script()), user_agent: None, navigation: None }).ok()?;
+    let found: Mutex<Option<SpotifySession>> = Mutex::new(None);
+    poll(app, "renew-sp", Duration::from_millis(500), RENEW_TIMEOUT, || async {
+        let session = spotify_from(app, &w, &s.sp_cookie).await;
+        let done = session.is_some();
+        *found.lock().unwrap() = session;
+        done
+    })
+    .await;
+    close(app, "renew-sp");
+    let session = found.into_inner().unwrap()?;
+    *logins.spotify.lock().unwrap() = Some(session.clone());
+    Some(session)
+}
