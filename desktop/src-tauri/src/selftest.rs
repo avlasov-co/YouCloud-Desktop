@@ -66,9 +66,26 @@ pub fn selftest_windows(app: tauri::AppHandle) -> Vec<String> {
     app.webview_windows().into_keys().collect()
 }
 
+/// Whether the window [label] is shown.
+#[tauri::command]
+pub fn selftest_visible(app: tauri::AppHandle, label: String) -> bool {
+    use tauri::Manager;
+    app.get_webview_window(&label).and_then(|w| w.is_visible().ok()).unwrap_or(false)
+}
+
+/// The fixtures' base address.
+#[tauri::command]
+pub fn selftest_fixtures(app: tauri::AppHandle) -> String {
+    use tauri::Manager;
+    let base = app.state::<crate::app::AppState>().services.sc_cookie.clone();
+    base.origin().ascii_serialization()
+}
+
 /// Pages that behave as the services' do where sign-ins are concerned (YOUCLOUD_SELFTEST_FIXTURES):
 /// a sign-in that leaves the session cookie, a site whose page sends its API the token, Yandex's
 /// return with #access_token. Served on 127.0.0.1; returns the base address.
+static PASSED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 pub async fn fixtures() -> std::io::Result<String> {
     use axum::{
         http::header,
@@ -101,6 +118,19 @@ pub async fn fixtures() -> std::io::Result<String> {
                 page(None, format!("<script>const x = new XMLHttpRequest(); x.open('GET', '{b}/sp-api/v1/me'); x.setRequestHeader('authorization', 'Bearer X' + Date.now()); x.setRequestHeader('client-token', 'Y'); x.send()</script>"))
             })
         })
+        .route("/scpage/", get(move || async move { page(None, "<p>SoundCloud</p>".into()) }))
+        .route("/scapi/users/1/track_likes/2", axum::routing::put(move || async move {
+            // Refused with DataDome's captcha address until the check is "passed" (/flip).
+            if PASSED.load(std::sync::atomic::Ordering::SeqCst) {
+                (axum::http::StatusCode::OK, "{}").into_response()
+            } else {
+                (axum::http::StatusCode::FORBIDDEN, r#"{"url":"https://geo.captcha-delivery.com/captcha/?initialCid=x"}"#).into_response()
+            }
+        }))
+        .route("/flip", get(|| async {
+            PASSED.store(true, std::sync::atomic::Ordering::SeqCst);
+            "ok"
+        }))
         .fallback(|| async { "{}" });
     tokio::spawn(async move {
         let _ = axum::serve(listener, app).await;

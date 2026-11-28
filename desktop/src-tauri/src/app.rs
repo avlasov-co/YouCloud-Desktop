@@ -7,6 +7,7 @@ use tauri::{webview::PageLoadEvent, Manager, WebviewUrl, WebviewWindowBuilder};
 use crate::{
     bridge::{self, Bridge},
     logins::{Logins, Services},
+    sc_writes::ScPages,
     loopback::{self, Loopback},
     policy::Policy,
     relay::{Relay, Reqwest},
@@ -25,6 +26,7 @@ pub struct AppState {
     pub bridge: Bridge,
     pub logins: Logins,
     pub services: Services,
+    pub sc_pages: ScPages,
 }
 
 /// Where the webviews keep their data: YOUCLOUD_PROFILE (tests), else Tauri's default. Every
@@ -62,7 +64,9 @@ pub fn run() {
             selftest::selftest_done,
             selftest::selftest_phase,
             selftest::selftest_cookie,
-            selftest::selftest_windows
+            selftest::selftest_windows,
+            selftest::selftest_visible,
+            selftest::selftest_fixtures
         ])
         .setup(move |app| {
             let relay = Arc::new(Relay::new(Policy::load(), Arc::new(Reqwest::new()), Some(FALLBACK.into())));
@@ -72,7 +76,7 @@ pub fn run() {
             } else {
                 Services::real()
             };
-            app.manage(AppState { relay, loopback, bridge: Bridge::default(), logins: Logins::default(), services });
+            app.manage(AppState { relay, loopback, bridge: Bridge::default(), logins: Logins::default(), services, sc_pages: ScPages::default() });
 
             let mut window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("YouCloud")

@@ -39,6 +39,9 @@ pub struct Services {
     pub sc_site: Url,
     pub sc_login: Url,
     pub sc_cookie: Url,
+    /// The page SoundCloud likes and follows are sent from (sc_writes.rs), and its API.
+    pub sc_page: Url,
+    pub sc_api: String,
     pub ya_login: Url,
     pub ya_return_hosts: Vec<String>,
     pub yt_login: Url,
@@ -61,6 +64,8 @@ impl Services {
             sc_site: u("https://soundcloud.com/discover"),
             sc_login: u("https://soundcloud.com/signin"),
             sc_cookie: u("https://soundcloud.com/"),
+            sc_page: u("https://soundcloud.com/"),
+            sc_api: "https://api-v2.soundcloud.com".into(),
             // Yandex Music's Android client id; Yandex ID returns to music.yandex.ru with #access_token.
             ya_login: u("https://oauth.yandex.ru/authorize?response_type=token&client_id=23cabbbdc6cd418abb4b39c32c41195d"),
             ya_return_hosts: vec!["music.yandex.ru".into(), "music.yandex.com".into()],
@@ -80,6 +85,8 @@ impl Services {
             sc_site: u(&format!("{base}/sc/discover")),
             sc_login: u(&format!("{base}/sc/signin")),
             sc_cookie: u(&format!("{base}/")),
+            sc_page: u(&format!("{base}/scpage/")),
+            sc_api: format!("{base}/scapi"),
             ya_login: u(&format!("{base}/ya/authorize")),
             ya_return_hosts: vec!["ya-return.test".into()],
             yt_login: u(&format!("{base}/yt/login")),

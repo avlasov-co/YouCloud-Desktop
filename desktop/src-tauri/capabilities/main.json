@@ -11,6 +11,8 @@
     "allow-selftest-done",
     "allow-selftest-phase",
     "allow-selftest-cookie",
-    "allow-selftest-windows"
+    "allow-selftest-windows",
+    "allow-selftest-visible",
+    "allow-selftest-fixtures"
   ]
 }

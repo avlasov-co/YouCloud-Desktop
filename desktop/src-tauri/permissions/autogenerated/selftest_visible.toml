@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-selftest-visible"
+description = "Enables the selftest_visible command without any pre-configured scope."
+commands.allow = ["selftest_visible"]
+
+[[permission]]
+identifier = "deny-selftest-visible"
+description = "Denies the selftest_visible command without any pre-configured scope."
+commands.deny = ["selftest_visible"]

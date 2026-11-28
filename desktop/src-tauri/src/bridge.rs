@@ -20,7 +20,7 @@ use url::Url;
 
 use crate::{
     app::AppState,
-    cookies, logins,
+    cookies, logins, sc_writes,
     relay::UpstreamRequest,
     youtube_auth,
 };
@@ -319,6 +319,9 @@ async fn fetch(app: &AppHandle, state: &AppState, mut req: FetchRequest) -> Answ
 #[tauri::command]
 pub async fn yc_call(app: AppHandle, name: String, args: Option<Value>) -> Result<Answer, ()> {
     if let Some(answer) = logins::call(&app, &name, args.as_ref()).await {
+        return Ok(answer);
+    }
+    if let Some(answer) = sc_writes::call(&app, &name, args.as_ref()).await {
         return Ok(answer);
     }
     Ok(match name.as_str() {

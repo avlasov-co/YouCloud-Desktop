@@ -6,5 +6,6 @@ pub mod loopback;
 pub mod logins;
 pub mod policy;
 pub mod relay;
+pub mod sc_writes;
 pub mod selftest;
 pub mod youtube_auth;
