@@ -5,6 +5,7 @@ use std::{path::PathBuf, sync::Arc};
 use tauri::{webview::PageLoadEvent, Manager, WebviewUrl, WebviewWindowBuilder};
 
 use crate::{
+    bridge::{self, Bridge},
     loopback::{self, Loopback},
     policy::Policy,
     relay::{Relay, Reqwest},
@@ -20,7 +21,11 @@ pub const FALLBACK: &str = "https://youcloud.inkerror67.workers.dev/x/";
 pub struct AppState {
     pub relay: Arc<Relay>,
     pub loopback: Loopback,
+    pub bridge: Bridge,
 }
+
+/// The page half of the bridge, run before the site's own scripts.
+const BRIDGE_JS: &str = include_str!("../../src/bridge.js");
 
 fn origins() -> Vec<String> {
     let mut o: Vec<String> = APP_ORIGINS.iter().map(|s| s.to_string()).collect();
@@ -41,17 +46,25 @@ pub fn run() {
                 let _ = w.set_focus();
             }
         }))
-        .invoke_handler(tauri::generate_handler![selftest::selftest_done])
+        .invoke_handler(tauri::generate_handler![
+            bridge::yc_hello,
+            bridge::yc_fetch,
+            bridge::yc_call,
+            selftest::selftest_done,
+            selftest::selftest_phase,
+            selftest::selftest_cookie
+        ])
         .setup(move |app| {
             let relay = Arc::new(Relay::new(Policy::load(), Arc::new(Reqwest::new()), Some(FALLBACK.into())));
             let loopback = tauri::async_runtime::block_on(loopback::start(relay.clone(), origins()))?;
-            app.manage(AppState { relay, loopback });
+            app.manage(AppState { relay, loopback, bridge: Bridge::default() });
 
             let mut window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("YouCloud")
                 .inner_size(1280.0, 800.0)
                 .min_inner_size(960.0, 600.0)
-                .use_https_scheme(true);
+                .use_https_scheme(true)
+                .initialization_script(BRIDGE_JS);
             if let Some(dir) = std::env::var_os("YOUCLOUD_PROFILE") {
                 window = window.data_directory(PathBuf::from(dir));
             }

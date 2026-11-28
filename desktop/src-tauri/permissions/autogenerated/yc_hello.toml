@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-yc-hello"
+description = "Enables the yc_hello command without any pre-configured scope."
+commands.allow = ["yc_hello"]
+
+[[permission]]
+identifier = "deny-yc-hello"
+description = "Denies the yc_hello command without any pre-configured scope."
+commands.deny = ["yc_hello"]

@@ -139,11 +139,16 @@ impl Relay {
         &self.policy
     }
 
-    /// [req] as it is, if its host is one of the services'.
+    /// [req] as it is, if its host is one of the services' (services.json).
     pub async fn forward(&self, req: UpstreamRequest) -> Result<Reply, RelayError> {
+        self.forward_with(req, |host| self.policy.profile_of(host).is_some()).await
+    }
+
+    /// [req] as it is, if [allowed] says so of its host (the bridge has the extension's list).
+    pub async fn forward_with(&self, req: UpstreamRequest, allowed: impl Fn(&str) -> bool) -> Result<Reply, RelayError> {
         let url: Url = req.url.parse().map_err(|_| RelayError::NotAllowed(req.url.clone()))?;
         let host = url.host_str().unwrap_or("").to_ascii_lowercase();
-        if url.scheme() != "https" || self.policy.profile_of(&host).is_none() {
+        if url.scheme() != "https" || !allowed(&host) {
             return Err(RelayError::NotAllowed(host));
         }
         self.upstream.send(req).await.map_err(RelayError::Unreachable)

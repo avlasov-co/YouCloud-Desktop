@@ -17,6 +17,34 @@ pub fn script() -> Option<String> {
     Some(script)
 }
 
+/// Which run of a phased self-test this is ("// phases: N" in the script; desktop/scripts/selftest.sh).
+#[tauri::command]
+pub fn selftest_phase() -> String {
+    std::env::var("YOUCLOUD_SELFTEST_PHASE").unwrap_or_else(|_| "1".into())
+}
+
+/// Sets ("set") or reads ("get", the names) a cookie on YouTube in the main window's store, the
+/// way a sign-in would leave one: to see sign-ins outlive a restart. Only in a self-test. (On
+/// WebKitGTK, wry drops a leading dot from the domain, so a cookie set from here is host-only.)
+#[tauri::command]
+pub async fn selftest_cookie(app: tauri::AppHandle, action: String) -> Result<Vec<String>, String> {
+    use tauri::Manager;
+    if std::env::var_os("YOUCLOUD_SELFTEST").is_none() {
+        return Err("not a self-test".into());
+    }
+    if action == "set" {
+        let w = app.get_webview_window("main").ok_or("no main window")?;
+        let cookie = tauri::webview::Cookie::build(("YC_SELFTEST", "1"))
+            .domain("music.youtube.com")
+            .path("/")
+            .secure(true)
+            .max_age(time::Duration::days(1))
+            .build();
+        tauri::async_runtime::spawn_blocking(move || w.set_cookie(cookie)).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())?;
+    }
+    Ok(crate::cookies::for_url(&app, "https://music.youtube.com/").await.into_iter().map(|(n, _)| n).collect())
+}
+
 #[tauri::command]
 pub fn selftest_done(ok: bool, results: serde_json::Value) {
     if std::env::var_os("YOUCLOUD_SELFTEST").is_none() {

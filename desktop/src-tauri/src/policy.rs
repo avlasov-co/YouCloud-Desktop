@@ -61,6 +61,7 @@ mod tests {
         assert!(p.profile_of("evilsoundcloud.com").is_none());
         assert!(p.profile_of("soundcloud.com.evil.com").is_none());
         assert!(p.is_soundcloud("cf-hls-media.sndcdn.com"));
+        assert!(p.profile_of("s82vla.storage.yandex.net").is_some(), "Yandex audio storage");
         assert!(!p.is_soundcloud("api.music.yandex.net"));
     }
 }

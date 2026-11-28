@@ -3,5 +3,13 @@
   "identifier": "main",
   "description": "The YouCloud site in the main window. Login and service windows get no capabilities.",
   "windows": ["main"],
-  "permissions": ["core:event:default", "allow-selftest-done"]
+  "permissions": [
+    "core:event:default",
+    "allow-yc-hello",
+    "allow-yc-fetch",
+    "allow-yc-call",
+    "allow-selftest-done",
+    "allow-selftest-phase",
+    "allow-selftest-cookie"
+  ]
 }
