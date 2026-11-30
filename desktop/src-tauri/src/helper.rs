@@ -5,7 +5,7 @@
 
 use std::{
     collections::HashMap,
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::Stdio,
     sync::{
         atomic::{AtomicI64, Ordering},
@@ -27,6 +27,23 @@ const ANSWER_TIMEOUT: Duration = Duration::from_secs(130);
 const MAX_MESSAGE: u32 = 64 << 20;
 
 type Waiting = Arc<Mutex<HashMap<i64, oneshot::Sender<Value>>>>;
+
+/// Windows: a console program started with this has a console but no window (CREATE_NO_WINDOW).
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// How the helper is started: [program] with [args], and on Windows without a console window.
+/// A release build of the app has no console (windows subsystem, main.rs), so the helper, a
+/// console program, would otherwise get a visible console of its own. Its windowless one is
+/// inherited by what it starts in turn (yt-dlp, the JavaScript runtime), which it also starts
+/// without windows (hideWindow, web/helper/sys_windows.go).
+pub fn command(program: &Path, args: &[String]) -> tokio::process::Command {
+    let mut cmd = tokio::process::Command::new(program);
+    cmd.args(args);
+    #[cfg(windows)]
+    cmd.creation_flags(CREATE_NO_WINDOW);
+    cmd
+}
 
 struct Running {
     child: Child,
@@ -58,8 +75,7 @@ impl Helper {
     }
 
     fn start(&self) -> Result<Running, String> {
-        let mut child = tokio::process::Command::new(&self.program)
-            .args(&self.args)
+        let mut child = command(&self.program, &self.args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -135,6 +151,13 @@ impl Helper {
         match answer["error"].as_str() {
             Some(e) => Err(e.to_owned()),
             None => Ok(answer["value"].clone()),
+        }
+    }
+
+    /// Stops the helper; the next message starts it again (a self-test of restarts).
+    pub async fn stop(&self) {
+        if let Some(mut r) = self.running.lock().await.take() {
+            let _ = r.child.kill().await;
         }
     }
 

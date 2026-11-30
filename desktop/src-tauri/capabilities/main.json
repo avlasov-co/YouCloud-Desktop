@@ -16,6 +16,8 @@
     "allow-selftest-windows",
     "allow-selftest-visible",
     "allow-selftest-fixtures",
-    "allow-selftest-close-main"
+    "allow-selftest-close-main",
+    "allow-selftest-console-windows",
+    "allow-selftest-restart-helper"
   ]
 }

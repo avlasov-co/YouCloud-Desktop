@@ -3,7 +3,7 @@ fn main() {
     // the main window, never a login or service window.
     tauri_build::try_build(
         tauri_build::Attributes::new()
-            .app_manifest(tauri_build::AppManifest::new().commands(&["yc_hello", "yc_fetch", "yc_call", "yc_yt_stream", "yc_presence", "selftest_done", "selftest_phase", "selftest_cookie", "selftest_windows", "selftest_visible", "selftest_fixtures", "selftest_close_main"])),
+            .app_manifest(tauri_build::AppManifest::new().commands(&["yc_hello", "yc_fetch", "yc_call", "yc_yt_stream", "yc_presence", "selftest_done", "selftest_phase", "selftest_cookie", "selftest_windows", "selftest_visible", "selftest_fixtures", "selftest_close_main", "selftest_console_windows", "selftest_restart_helper"])),
     )
     .expect("tauri build");
 }

@@ -79,7 +79,9 @@ pub fn run() {
             selftest::selftest_windows,
             selftest::selftest_visible,
             selftest::selftest_fixtures,
-            selftest::selftest_close_main
+            selftest::selftest_close_main,
+            selftest::selftest_console_windows,
+            selftest::selftest_restart_helper
         ])
         .setup(move |app| {
             let relay = Arc::new(Relay::new(Policy::load(), Arc::new(Reqwest::new()), Some(FALLBACK.into())));
