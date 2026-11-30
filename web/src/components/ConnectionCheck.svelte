@@ -41,6 +41,7 @@
     },
     // Not listed yet: the row appears with Apple Music's own module.
     am: async () => tr('ответ пустой'),
+    lo: async () => tr('ответ пустой'),
   }
 
   /** The service answered, but not with everything: shown as a warning, not a failure. */
@@ -52,6 +53,7 @@
     yt: 'https://www.youtube.com/',
     sp: 'https://api-partner.spotify.com/',
     am: 'https://api.music.apple.com/',
+    lo: 'http://127.0.0.1/',
   }
 
   let ext = $state<string | null>(null)
@@ -60,7 +62,7 @@
     return onExtension((v) => (ext = v))
   })
 
-  let results = $state<Record<Service, Result>>({ sc: { state: 'idle' }, ya: { state: 'idle' }, yt: { state: 'idle' }, sp: { state: 'idle' }, am: { state: 'idle' } })
+  let results = $state<Record<Service, Result>>({ sc: { state: 'idle' }, ya: { state: 'idle' }, yt: { state: 'idle' }, sp: { state: 'idle' }, am: { state: 'idle' }, lo: { state: 'idle' } })
   const busy = $derived(Object.values(results).some((r) => r.state === 'busy'))
 
   async function run() {

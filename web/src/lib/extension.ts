@@ -189,7 +189,7 @@ function explain(error: string): string {
 /** One of the extension's own asks: 'sc-token' (SoundCloud's session cookie), 'sc-renew' (a token
  *  other than [args].stale, soundcloud.com's session renewed), 'sc-login', 'ya-login'. */
 export async function extensionCall<T = unknown>(
-  name: 'sc-token' | 'sc-renew' | 'sc-login' | 'sc-request' | 'sc-captcha' | 'ya-login' | 'yt-account' | 'yt-login' | 'yt-cookies' | 'sp-token' | 'sp-renew' | 'sp-login' | 'helper' | 'am-login' | 'am-cookie',
+  name: 'sc-token' | 'sc-renew' | 'sc-login' | 'sc-request' | 'sc-captcha' | 'ya-login' | 'yt-account' | 'yt-login' | 'yt-cookies' | 'sp-token' | 'sp-renew' | 'sp-login' | 'helper' | 'am-login' | 'am-cookie' | 'lo-library' | 'lo-folders' | 'lo-add-folder' | 'lo-remove-folder' | 'lo-scan',
   timeoutMs = 10_000,
   args?: Record<string, string>,
 ): Promise<T> {
@@ -330,5 +330,8 @@ export function onSpotifyToken(listener: SpTokenListener) {
 
 /** Apple Music: the desktop app signs its requests (desktop/src-tauri/src/apple_music.rs). */
 export const appleMusicSupported = () => hostCan('am')
+
+/** The listener's own music files: the desktop app indexes and serves them (local_music.rs). */
+export const localSupported = () => hostCan('local')
 
 export const spotifySupported = () => !!version && (builtIn() ? capabilities.has('sp-login') : !older(version, [0, 10, 0]))

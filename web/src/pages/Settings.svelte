@@ -31,6 +31,7 @@
     yt: tr('Вход этого браузера на youtube.com — откроется вход Google'),
     sp: tr('Возьму сессию open.spotify.com из этого браузера или открою вход'),
     am: tr('Откроется вход Apple ID, окно закроется само'),
+    lo: tr('Папки с музыкой на этом компьютере'),
   }
 
   const accountName = (svc: Service) =>

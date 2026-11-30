@@ -6,7 +6,7 @@
 
 import { i18n, pluralWord, tr } from './i18n.svelte'
 
-export type Service = 'sc' | 'ya' | 'yt' | 'sp' | 'am'
+export type Service = 'sc' | 'ya' | 'yt' | 'sp' | 'am' | 'lo'
 
 /** The services the pages list everywhere. Apple Music isn't one: it is listed only where the
  *  host has it (the desktop app; components add it through appleMusicSupported()). */
@@ -19,12 +19,15 @@ export const SERVICES: { id: Service; name: string; short: string }[] = [
 
 export const APPLE_MUSIC: { id: Service; name: string; short: string } = { id: 'am', name: 'Apple Music', short: 'AM' }
 
-/** Every service there is, for names and lookups. */
-export const ALL_SERVICES = [...SERVICES, APPLE_MUSIC]
+/** The listener's own music files: the desktop app has them (components add it through localSupported()). */
+export const LOCAL: { id: Service; name: string; short: string } = { id: 'lo', name: tr('Мои файлы'), short: tr('Файлы') }
 
-/** Whether a track of [s] can be liked: Apple Music's can't (the favorites table refuses it, and
- *  Apple's library isn't written to from here). */
-export const likeable = (s: Service) => s !== 'am'
+/** Every service there is, for names and lookups. */
+export const ALL_SERVICES = [...SERVICES, APPLE_MUSIC, LOCAL]
+
+/** Whether a track of [s] can be liked: Apple Music's and the listener's own files can't (the
+ *  favorites table refuses them; Apple's library isn't written to from here). */
+export const likeable = (s: Service) => s !== 'am' && s !== 'lo'
 
 export const serviceName = (s: Service) => ALL_SERVICES.find((x) => x.id === s)!.name
 
@@ -63,6 +66,8 @@ export interface Track {
   /** Apple Music's song: catalog (false: only in the listener's library — an upload, a purchase), and
    *  its ISRC when Apple gives one. Played like Spotify's, by a match on another service. */
   am?: { id: string; catalog: boolean; isrc?: string }
+  /** The listener's own file, by the desktop app's id for it. */
+  lo?: { id: string }
 }
 
 export interface ScTranscoding {
@@ -169,7 +174,7 @@ export function putArtist(a: Artist): string {
 export const artistNames = (t: Track) => t.artists.map((a) => a.name).join(', ')
 
 export const serviceOf = (id: string): Service | null =>
-  id.startsWith('sc:') ? 'sc' : id.startsWith('ya:') ? 'ya' : id.startsWith('yt:') ? 'yt' : id.startsWith('sp:') ? 'sp' : id.startsWith('am:') ? 'am' : null
+  id.startsWith('sc:') ? 'sc' : id.startsWith('ya:') ? 'ya' : id.startsWith('yt:') ? 'yt' : id.startsWith('sp:') ? 'sp' : id.startsWith('am:') ? 'am' : id.startsWith('lo:') ? 'lo' : null
 
 // Colours for things without a cover, picked by id so each keeps its own.
 const PALETTE = ['#a8673a', '#5c6bc0', '#00897b', '#d81b60', '#7e57c2', '#f9a825', '#039be5', '#6d4c41', '#43a047', '#e64a19', '#8e24aa', '#00acc1']

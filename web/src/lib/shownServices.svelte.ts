@@ -1,10 +1,10 @@
-// The services the pages list: the four everywhere, and Apple Music where the host has it (the
-// desktop app). Known once the host has said hello, so kept as state the lists follow.
+// The services the pages list: the four everywhere, and Apple Music and the listener's own files
+// where the host has them (the desktop app). Known once the host has said hello, so kept as state the lists follow.
 
-import { ALL_SERVICES, SERVICES } from './catalog'
-import { appleMusicSupported, onExtension } from './extension'
+import { APPLE_MUSIC, LOCAL, SERVICES } from './catalog'
+import { appleMusicSupported, localSupported, onExtension } from './extension'
 
-const list = () => (appleMusicSupported() ? ALL_SERVICES : SERVICES)
+const list = () => [...SERVICES, ...(appleMusicSupported() ? [APPLE_MUSIC] : []), ...(localSupported() ? [LOCAL] : [])]
 
 export const shown = $state({ services: list() })
 
