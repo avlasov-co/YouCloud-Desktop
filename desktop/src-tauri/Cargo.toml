@@ -37,3 +37,7 @@ time = "0.3"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["full"] }
+
+# A self-test of the installed build looks for console windows (selftest.rs).
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }

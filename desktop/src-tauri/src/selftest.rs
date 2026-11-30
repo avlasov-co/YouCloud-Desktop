@@ -8,13 +8,76 @@ use std::time::Duration;
 pub fn script() -> Option<String> {
     let path = std::env::var_os("YOUCLOUD_SELFTEST")?;
     let script = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("selftest {path:?}: {e}"));
-    // A self-test that hangs must not hang CI.
-    std::thread::spawn::<_, ()>(|| {
-        std::thread::sleep(Duration::from_secs(100));
+    // Console windows open before the app started aren't the app's (selftest_console_windows).
+    let _ = BASELINE.set(console::windows().into_iter().map(|(h, _)| h).collect());
+    // A self-test that hangs must not hang CI. YOUCLOUD_SELFTEST_TIMEOUT: seconds, for a test that
+    // waits on downloads (the helper's first yt-dlp).
+    let limit = std::env::var("YOUCLOUD_SELFTEST_TIMEOUT").ok().and_then(|s| s.parse().ok()).unwrap_or(100);
+    std::thread::spawn::<_, ()>(move || {
+        std::thread::sleep(Duration::from_secs(limit));
         eprintln!("selftest: timed out");
         std::process::exit(2);
     });
     Some(script)
+}
+
+static BASELINE: std::sync::OnceLock<Vec<isize>> = std::sync::OnceLock::new();
+
+/// The visible console windows on the desktop: (handle, "class: title"). Windows only.
+mod console {
+    #[cfg(windows)]
+    pub fn windows() -> Vec<(isize, String)> {
+        use windows_sys::{
+            core::BOOL,
+            Win32::{
+                Foundation::{HWND, LPARAM},
+                UI::WindowsAndMessaging::{EnumWindows, GetClassNameW, GetWindowTextW, IsWindowVisible},
+            },
+        };
+        // The classic console host's window, and Windows Terminal's when it is the default terminal.
+        const CLASSES: [&str; 2] = ["ConsoleWindowClass", "CASCADIA_HOSTING_WINDOW_CLASS"];
+        unsafe extern "system" fn each(hwnd: HWND, out: LPARAM) -> BOOL {
+            let out = unsafe { &mut *(out as *mut Vec<(isize, String)>) };
+            if unsafe { IsWindowVisible(hwnd) } == 0 {
+                return 1;
+            }
+            let mut class = [0u16; 128];
+            let n = unsafe { GetClassNameW(hwnd, class.as_mut_ptr(), class.len() as i32) }.max(0) as usize;
+            let class = String::from_utf16_lossy(&class[..n]);
+            if CLASSES.contains(&class.as_str()) {
+                let mut title = [0u16; 512];
+                let t = unsafe { GetWindowTextW(hwnd, title.as_mut_ptr(), title.len() as i32) }.max(0) as usize;
+                out.push((hwnd as isize, format!("{class}: {}", String::from_utf16_lossy(&title[..t]))));
+            }
+            1
+        }
+        let mut out: Vec<(isize, String)> = Vec::new();
+        unsafe { EnumWindows(Some(each), &mut out as *mut Vec<(isize, String)> as LPARAM) };
+        out
+    }
+
+    #[cfg(not(windows))]
+    pub fn windows() -> Vec<(isize, String)> {
+        Vec::new()
+    }
+}
+
+/// Console windows that appeared since the app started: none, if every process it starts is
+/// started without one (helper.rs, web/helper hideWindow).
+#[tauri::command]
+pub fn selftest_console_windows() -> Vec<String> {
+    let before = BASELINE.get().cloned().unwrap_or_default();
+    console::windows().into_iter().filter(|(h, _)| !before.contains(h)).map(|(_, w)| w).collect()
+}
+
+/// Stops the helper; the next request starts it again, as after it died.
+#[tauri::command]
+pub async fn selftest_restart_helper(app: tauri::AppHandle) {
+    use tauri::Manager;
+    if std::env::var_os("YOUCLOUD_SELFTEST").is_none() {
+        return;
+    }
+    app.state::<crate::app::AppState>().helper.stop().await;
 }
 
 /// Which run of a phased self-test this is ("// phases: N" in the script; desktop/scripts/selftest.sh).
