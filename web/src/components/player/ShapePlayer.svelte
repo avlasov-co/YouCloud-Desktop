@@ -7,7 +7,7 @@
   // each in a shape of its own, the last few played before them. Behind, a few shapes drift in
   // the cover's colours — or, with «Волна в плеере» on, the wave moves there instead.
   import { tr } from '../../lib/i18n.svelte'
-  import { serviceName, track } from '../../lib/catalog'
+  import { likeable, serviceName, track } from '../../lib/catalog'
   import { showPlayingVariant } from '../../lib/services/spotify'
   import { fit } from '../../lib/fit'
   import { time } from '../../lib/format'
@@ -242,7 +242,7 @@
       </div>
 
       <div class="ctrls" role="group" aria-label={tr('Управление')}>
-        <button class="sb like" class:on={liked} onclick={heart} aria-pressed={liked} aria-label={tr('Нравится')} title={liked ? tr('Убрать из любимого') : tr('Нравится')}>
+        <button class="sb like" class:on={liked} disabled={!likeable(t.service)} onclick={heart} aria-pressed={liked} aria-label={tr('Нравится')} title={liked ? tr('Убрать из любимого') : tr('Нравится')}>
           {#key burst}<span class="ic" class:pop={burst > 0}><Icon name="favorite" fill={liked} size={28} /></span>{/key}
         </button>
         <button class="sb pill back" onclick={prev} aria-label={tr('Предыдущий')} title={tr('Предыдущий')}><span class="ic"><Icon name="skip_previous" fill size={32} /></span></button>

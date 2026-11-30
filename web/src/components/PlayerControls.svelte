@@ -4,6 +4,7 @@
   // colours, with the like, back, play, forward and shuffle. While «Моя волна» or a radio plays,
   // shuffle gives way to «Не нравится», as in the app: there is no order there to shuffle.
   import { tr } from '../lib/i18n.svelte'
+  import { likeable } from '../lib/catalog'
   import { currentTrack, cycleRepeat, dislike, isLiked, like, next, player, prev, toggle, toggleShuffle } from '../lib/state.svelte'
   import Icon from './Icon.svelte'
   import LoadingIndicator from './LoadingIndicator.svelte'
@@ -33,7 +34,7 @@
 <div class="xgroup controls" class:xl={size === 'xl'} role="group" aria-label={tr('Управление')}>
   {#each items as item (item)}
     {#if item === 'like'}
-      <button class="xb toggle like" class:tonal class:on={liked} disabled={!t} onclick={heart} aria-label={tr('Нравится')} aria-pressed={liked} title={liked ? tr('Убрать из любимого') : tr('Нравится')}>
+      <button class="xb toggle like" class:tonal class:on={liked} disabled={!t || !likeable(t.service)} onclick={heart} aria-label={tr('Нравится')} aria-pressed={liked} title={liked ? tr('Убрать из любимого') : tr('Нравится')}>
         {#key burst}<span class="ic" class:pop={burst > 0}><Icon name="favorite" fill={liked} size={px.icon} /></span>{/key}
         {#if burst > 0}{#key burst}<span class="ring" aria-hidden="true"></span>{/key}{/if}
       </button>

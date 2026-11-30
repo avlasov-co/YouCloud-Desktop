@@ -132,6 +132,8 @@ function finish(cat: CatalogContext, s: Omit<TrackSet, 'loaded'>): TrackSet {
 // ------------------------------------------------------------------------------------- reading
 
 export async function home(cat: CatalogContext = defaultCatalog): Promise<Section[]> {
+  // Signed out, Apple has nothing personal to show: no request at all.
+  if (!accounts.am) return []
   const [recs, recent] = await Promise.all([
     api<{ data?: Item[] }>('/v1/me/recommendations?limit=10').catch(() => ({ data: [] as Item[] })),
     api<{ data?: Item[] }>('/v1/me/recent/played?limit=10').catch(() => ({ data: [] as Item[] })),

@@ -262,7 +262,7 @@ pub async fn fixtures() -> std::io::Result<String> {
         .route("/amauth", get(move || async move { page(None, "<script>if (window.__ycAmDev) window.__ycAm = 'MUT'</script>".into()) }))
         .route("/amapi/v1/me/storefront", get(|headers: axum::http::HeaderMap| async move { am_fixture(&headers, r#"{"data":[{"id":"es","type":"storefronts"}]}"#) }))
         .route("/amapi/v1/me/library/songs", get(|headers: axum::http::HeaderMap| async move {
-            am_fixture(&headers, r#"{"data":[{"id":"i.abc","type":"library-songs","attributes":{"name":"Song","artistName":"Artist","albumName":"Album","durationInMillis":200000,"playParams":{"id":"i.abc","kind":"song","isLibrary":true,"catalogId":"123"}}}],"meta":{"total":1}}"#)
+            am_fixture(&headers, r#"{"data":[{"id":"i.abc","type":"library-songs","attributes":{"name":"Song","artistName":"Artist","albumName":"Album","durationInMillis":200000,"playParams":{"id":"i.abc","kind":"song","isLibrary":true,"catalogId":"123"}}},{"id":"i.up","type":"library-songs","attributes":{"name":"Library Only","artistName":"Me","durationInMillis":60000,"playParams":{"id":"i.up","kind":"song","isLibrary":true}}}],"meta":{"total":2}}"#)
         }))
         .route("/flip", get(|| async {
             PASSED.store(true, std::sync::atomic::Ordering::SeqCst);

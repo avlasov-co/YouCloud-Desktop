@@ -76,5 +76,38 @@
   const wrong = await storefront('NOT-MUT')
   check('fixture-refuses-wrong-token', wrong.status === 401, JSON.stringify(wrong).slice(0, 200))
 
+  // 4. The site itself: the Settings card, signing in through it (music.apple.com's way), the library.
+  await invoke('selftest_developer_token', { token: null })
+  await invoke('selftest_forget_cookie', { url: (await invoke('selftest_fixtures')) + '/', name: 'media-user-token' })
+  const until = async (f, ms = 10000) => {
+    for (let i = 0; i < ms / 200; i++) {
+      const v = await f()
+      if (v) return v
+      await sleep(200)
+    }
+    return null
+  }
+  location.hash = '#/settings'
+  const row = await until(() => [...document.querySelectorAll('.account')].find((r) => r.textContent.includes('Apple Music')))
+  check('settings-card', !!row, row ? row.textContent.trim().slice(0, 120) : 'no Apple Music card')
+  // Step 3's MusicKit sign-in reached the site too (signed in as 'MUT'): out first, through the card.
+  const out = row && [...row.querySelectorAll('button')].find((b) => b.classList.contains('outlined'))
+  out?.click()
+  const signIn = await until(() => [...document.querySelectorAll('.account')].find((r) => r.textContent.includes('Apple Music'))?.querySelector('button.filled'))
+  check('settings-sign-out', !!signIn && JSON.parse(localStorage.getItem('yc.acc.am') ?? 'null') === null, localStorage.getItem('yc.acc.am'))
+  signIn?.click()
+  const acc = await until(() => {
+    const a = JSON.parse(localStorage.getItem('yc.acc.am') ?? 'null')
+    return a?.storefront ? a : null
+  }, 20000)
+  check('settings-sign-in', acc?.token === 'desktop-am-web' && acc.storefront === 'es', JSON.stringify(acc))
+  location.hash = '#/set/am:library'
+  const rows = await until(() => {
+    const text = document.querySelector('main')?.textContent ?? document.body.textContent
+    return text.includes('Library Only') && text.includes('Song') ? true : null
+  })
+  check('library-lists-songs', !!rows, (document.querySelector('main') ?? document.body).textContent.replace(/\s+/g, ' ').slice(0, 300))
+  check('no-like-on-apple-music', document.querySelectorAll('button.heart').length === 0, document.querySelectorAll('button.heart').length)
+
   await invoke('selftest_done', { ok: Object.values(results).every((r) => r.pass), results })
 })()

@@ -2,13 +2,14 @@
   import { i18n, setLang, tr, type Lang } from '../lib/i18n.svelte'
   import { transparentInMasaki } from '../lib/masaki.svelte'
   import { plural } from '../lib/format'
-  import { SERVICES, type Service } from '../lib/catalog'
+  import { type Service } from '../lib/catalog'
+  import { shown } from '../lib/shownServices.svelte'
   import { openLink } from '../lib/links'
   import { avatarUrl, setShareListening, shownName, signOut, social, socialMessage, type ShowcaseItem } from '../lib/social.svelte'
   import AccountForm from '../components/AccountForm.svelte'
   import { accounts } from '../lib/accounts.svelte'
   import * as live from '../lib/live'
-  import { connect, connectSoundCloud, connectSpotify, disconnect, refreshYouTube } from '../lib/login'
+  import { connect, connectAppleMusic, connectSoundCloud, connectSpotify, disconnect, refreshYouTube } from '../lib/login'
   import { diagnose } from '../lib/services/youtube'
   import { clearAudioCache as clearSpotifyAudioCache } from '../lib/services/spotify'
   import { app, PLAYER_LOOKS, remember, WAVE_LOOKS, type PlayerLook, type SpotifyAudioPriority, type ThemeMode } from '../lib/state.svelte'
@@ -41,7 +42,9 @@
           : null
         : svc === 'sp'
           ? accounts.sp?.name
-          : accounts.yt
+          : svc === 'am'
+            ? accounts.am?.name ?? (accounts.am ? 'Apple Music' : null)
+            : accounts.yt
             ? accounts.ytName ?? tr('Вход этого браузера есть, но YouTube отвечает как гостю')
             : null
 
@@ -59,7 +62,7 @@
     }
   }
   let errors = $state<Partial<Record<Service, string>>>({})
-  let pasting = $state<'sc' | 'sp' | null>(null)
+  let pasting = $state<'sc' | 'sp' | 'am' | null>(null)
   let pasted = $state('')
 
   async function signIn(svc: Service) {
@@ -76,11 +79,12 @@
   }
 
   async function usePasted(svc: Service) {
-    if (svc !== 'sc' && svc !== 'sp') return
+    if (svc !== 'sc' && svc !== 'sp' && svc !== 'am') return
     busy = svc
     errors[svc] = ''
     try {
       if (svc === 'sc') await connectSoundCloud(pasted)
+      else if (svc === 'am') await connectAppleMusic(pasted)
       else await connectSpotify(pasted)
       pasting = null
       pasted = ''
@@ -181,7 +185,7 @@
   <section class="card glass rise">
     <h2 class="headline title">{tr('Сервисы')}</h2>
     <p class="muted lead">{tr('Токены хранятся только в этом браузере и уходят только в свой сервис — через Worker или расширение.')}</p>
-    {#each SERVICES as s (s.id)}
+    {#each shown.services as s (s.id)}
       {@const name = accountName(s.id)}
       <div class="account">
         <span class="glyph" class:on={!!name}><ServiceGlyph service={s.id} size={26} /></span>
@@ -209,12 +213,12 @@
           {/if}
         </div>
       {/if}
-      {#if (s.id === 'sc' || s.id === 'sp') && !name}
+      {#if (s.id === 'sc' || s.id === 'sp' || s.id === 'am') && !name}
         {#if pasting === s.id}
           <div class="paste">
             <input
               bind:value={pasted}
-              placeholder={s.id === 'sc' ? tr('oauth_token с soundcloud.com') : tr('cookie sp_dc с open.spotify.com')}
+              placeholder={s.id === 'sc' ? tr('oauth_token с soundcloud.com') : s.id === 'am' ? tr('cookie media-user-token с music.apple.com') : tr('cookie sp_dc с open.spotify.com')}
               spellcheck="false"
               autocomplete="off"
             />
@@ -226,11 +230,11 @@
           <button
             class="btn text small paste-link"
             onclick={() => {
-              pasting = s.id === 'sc' ? 'sc' : 'sp'
+              pasting = s.id === 'sc' ? 'sc' : s.id === 'am' ? 'am' : 'sp'
               pasted = ''
             }}
           >
-            {s.id === 'sc' ? tr('Вставить токен вручную') : tr('Вставить cookie sp_dc вручную')}
+            {s.id === 'sc' ? tr('Вставить токен вручную') : s.id === 'am' ? tr('Вставить cookie media-user-token вручную') : tr('Вставить cookie sp_dc вручную')}
           </button>
         {/if}
       {/if}

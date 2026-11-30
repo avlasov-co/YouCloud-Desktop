@@ -4,10 +4,11 @@
 // WebView does. Yandex: the extension opens Yandex ID and catches the token it hands back.
 
 import { tr } from './i18n.svelte'
-import { accounts, setSoundCloud, setSpotify, setYandex } from './accounts.svelte'
+import { accounts, setAppleMusic, setSoundCloud, setSpotify, setYandex } from './accounts.svelte'
 import type { Service } from './catalog'
-import { extension, extensionCall, onHostEvent, onSpotifyToken, onToken, spotifySupported, type SpotifyTokenPayload } from './extension'
+import { appleMusicSupported, extension, extensionCall, onAppleMusicToken, onHostEvent, onSpotifyToken, onToken, spotifySupported, type SpotifyTokenPayload } from './extension'
 import { invalidateServiceHomeCache, liveYtAccountKey, markYtAccountResolved } from './homeCache'
+import * as applemusic from './services/applemusic'
 import * as soundcloud from './services/soundcloud'
 import * as spotify from './services/spotify'
 import * as yandex from './services/yandex'
@@ -15,7 +16,7 @@ import * as youtube from './services/youtube'
 import { reason, toast } from './toast.svelte'
 
 type Waiter = { resolve: () => void; reject: (e: unknown) => void }
-const waiting: Record<'sc' | 'ya' | 'sp', Waiter | null> = { sc: null, ya: null, sp: null }
+const waiting: Record<'sc' | 'ya' | 'sp' | 'am', Waiter | null> = { sc: null, ya: null, sp: null, am: null }
 
 async function useSoundCloud(token: string) {
   const prevId = accounts.sc?.id
@@ -50,6 +51,22 @@ async function useSpotify(session: SpotifyTokenPayload & { spDc?: string }) {
   return profile.name
 }
 
+/** [token]: a Music User Token, or the desktop app's handle for its web player sign-in. Taken once
+ *  Apple answers with the storefront — a token it refuses signs nothing in. */
+async function useAppleMusic(token: string) {
+  const prev = accounts.am?.token
+  setAppleMusic({ token, storefront: '' })
+  try {
+    const { storefront } = await applemusic.account()
+    setAppleMusic({ token, storefront, name: tr('магазин %s', storefront.toUpperCase()) })
+  } catch (e) {
+    setAppleMusic(null)
+    throw e
+  }
+  if (prev !== token) void invalidateServiceHomeCache('am')
+  return 'Apple Music'
+}
+
 // A token can arrive after a reload too: the extension holds it until a YouCloud page listens.
 function caught(service: 'sc' | 'ya', use: (token: string) => Promise<string>, known: () => string | undefined) {
   onToken(service, async (token) => {
@@ -82,8 +99,21 @@ onSpotifyToken(async (session) => {
   }
 })
 
+onAppleMusicToken(async (token) => {
+  const waiter = waiting.am
+  waiting.am = null
+  try {
+    const name = await useAppleMusic(token)
+    if (waiter) waiter.resolve()
+    else toast(tr('%s подключён: %s', 'Apple Music', name))
+  } catch (e) {
+    if (waiter) waiter.reject(e)
+    else toast(tr('Вход не удался: %s', reason(e)))
+  }
+})
+
 /** Opens the service's sign-in in a new tab; done when the extension has caught the token. */
-async function loginInTab(service: 'sc' | 'ya' | 'sp'): Promise<void> {
+async function loginInTab(service: 'sc' | 'ya' | 'sp' | 'am'): Promise<void> {
   const done = new Promise<void>((resolve, reject) => {
     waiting[service] = { resolve, reject }
     setTimeout(() => {
@@ -93,7 +123,7 @@ async function loginInTab(service: 'sc' | 'ya' | 'sp'): Promise<void> {
       }
     }, 10 * 60_000)
   })
-  await extensionCall(service === 'sc' ? 'sc-login' : service === 'ya' ? 'ya-login' : 'sp-login')
+  await extensionCall(service === 'sc' ? 'sc-login' : service === 'ya' ? 'ya-login' : service === 'am' ? 'am-login' : 'sp-login')
   return done
 }
 
@@ -189,10 +219,25 @@ export async function connectSpotify(pasted?: string): Promise<void> {
   return loginInTab('sp')
 }
 
+/** Apple Music, in the desktop app: [pasted], the media-user-token cookie from music.apple.com;
+ *  otherwise the app's sign-in window (MusicKit's with the listener's developer token, else
+ *  music.apple.com's own). */
+export async function connectAppleMusic(pasted?: string): Promise<void> {
+  if (!appleMusicSupported()) throw new Error(tr('Apple Music есть только в приложении YouCloud'))
+  const raw = pasted?.trim().replace(/^media-user-token=/i, '')
+  if (raw) {
+    const r = await extensionCall<{ token: string }>('am-cookie', 40_000, { token: raw })
+    await useAppleMusic(r.token)
+    return
+  }
+  return loginInTab('am')
+}
+
 export async function connect(svc: Service): Promise<void> {
   if (svc === 'sc') return connectSoundCloud()
   if (svc === 'ya') return connectYandex()
   if (svc === 'sp') return connectSpotify()
+  if (svc === 'am') return connectAppleMusic()
   return connectYouTube()
 }
 
@@ -203,6 +248,7 @@ export function disconnect(svc: Service) {
   }
   if (svc === 'ya') setYandex(null)
   if (svc === 'sp') setSpotify(null)
-  if (svc === 'sc' || svc === 'ya' || svc === 'sp') spotify.clearAudioCache()
+  if (svc === 'am') setAppleMusic(null)
+  if (svc === 'sc' || svc === 'ya' || svc === 'sp' || svc === 'am') spotify.clearAudioCache()
   void invalidateServiceHomeCache(svc)
 }

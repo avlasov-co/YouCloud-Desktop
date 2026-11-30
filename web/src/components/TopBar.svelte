@@ -6,7 +6,8 @@
   import { tick } from 'svelte'
   import { portal } from '../lib/portal'
   import { tr } from '../lib/i18n.svelte'
-  import { SERVICES, type Service } from '../lib/catalog'
+  import { type Service } from '../lib/catalog'
+  import { shown } from '../lib/shownServices.svelte'
   import { signedIn } from '../lib/live'
   import { avatarUrl, shownName, social } from '../lib/social.svelte'
   import { app, go, setService } from '../lib/state.svelte'
@@ -114,7 +115,7 @@
 
   <div class="search glass-strong" class:on={app.route.name === 'search'}>
     <div class="services" role="radiogroup" aria-label={tr('Сервис: где искать и что показать')}>
-      {#each SERVICES as s (s.id)}
+      {#each shown.services as s (s.id)}
         {@const on = app.service === s.id}
         <button class="service" class:on role="radio" aria-checked={on} aria-label={s.name} title={s.name} onclick={() => pick(s.id)}>
           <span class="glyph">

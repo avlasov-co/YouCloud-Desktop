@@ -558,6 +558,13 @@ export const EN: Record<string, string> = {
   'Apple Music: не нашёл, где послушать «%s»': 'Apple Music: found nowhere to play “%s”',
   'Не удалось включить трек Apple Music': "Couldn't play the Apple Music track",
   'Apple Music не узнал ссылку': "Apple Music didn't recognise the link",
+  'магазин %s': '%s storefront',
+  'Apple Music есть только в приложении YouCloud': 'Apple Music is only in the YouCloud app',
+  'cookie media-user-token с music.apple.com': 'media-user-token cookie from music.apple.com',
+  'Вставить cookie media-user-token вручную': 'Paste the media-user-token cookie',
+  'Загружаем Apple Music…': 'Loading Apple Music…',
+  'Это не похоже на media-user-token': "That doesn't look like a media-user-token",
+  'music.apple.com не ответил: попробуй ещё раз': "music.apple.com didn't answer: try again",
   'cookie sp_dc с open.spotify.com': 'sp_dc cookie from open.spotify.com',
   'Вставить cookie sp_dc вручную': 'Paste sp_dc cookie manually',
   'Для входа в Spotify обнови расширение YouCloud до 0.10.0 или вставь sp_dc вручную':

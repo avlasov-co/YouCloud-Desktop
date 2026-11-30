@@ -22,6 +22,10 @@ export const APPLE_MUSIC: { id: Service; name: string; short: string } = { id: '
 /** Every service there is, for names and lookups. */
 export const ALL_SERVICES = [...SERVICES, APPLE_MUSIC]
 
+/** Whether a track of [s] can be liked: Apple Music's can't (the favorites table refuses it, and
+ *  Apple's library isn't written to from here). */
+export const likeable = (s: Service) => s !== 'am'
+
 export const serviceName = (s: Service) => ALL_SERVICES.find((x) => x.id === s)!.name
 
 export interface ArtistRef {

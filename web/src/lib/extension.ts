@@ -40,6 +40,7 @@ type TokenListener = (token: string, expiresIn: number) => void
 type SpTokenListener = (session: SpotifyTokenPayload) => void
 const tokenListeners: Record<'ya' | 'sc', TokenListener[]> = { ya: [], sc: [] }
 const spTokenListeners: SpTokenListener[] = []
+const amTokenListeners: ((token: string) => void)[] = []
 
 addEventListener('message', (event) => {
   if (event.source !== window || event.origin !== location.origin) return
@@ -69,6 +70,8 @@ addEventListener('message', (event) => {
   } else if (data.kind === 'sp-token' && typeof data.token === 'string' && typeof data.clientToken === 'string') {
     const payload: SpotifyTokenPayload = { token: data.token, clientToken: data.clientToken, expiresAt: Number(data.expiresAt) || 0 }
     spTokenListeners.forEach((f) => f(payload))
+  } else if (data.kind === 'am-token' && typeof data.token === 'string') {
+    amTokenListeners.forEach((f) => f(data.token))
   }
 })
 
@@ -186,7 +189,7 @@ function explain(error: string): string {
 /** One of the extension's own asks: 'sc-token' (SoundCloud's session cookie), 'sc-renew' (a token
  *  other than [args].stale, soundcloud.com's session renewed), 'sc-login', 'ya-login'. */
 export async function extensionCall<T = unknown>(
-  name: 'sc-token' | 'sc-renew' | 'sc-login' | 'sc-request' | 'sc-captcha' | 'ya-login' | 'yt-account' | 'yt-login' | 'yt-cookies' | 'sp-token' | 'sp-renew' | 'sp-login' | 'helper',
+  name: 'sc-token' | 'sc-renew' | 'sc-login' | 'sc-request' | 'sc-captcha' | 'ya-login' | 'yt-account' | 'yt-login' | 'yt-cookies' | 'sp-token' | 'sp-renew' | 'sp-login' | 'helper' | 'am-login' | 'am-cookie',
   timeoutMs = 10_000,
   args?: Record<string, string>,
 ): Promise<T> {
@@ -314,6 +317,11 @@ export type PresenceTrack = {
 /** Called with the token a login caught (Yandex ID's, SoundCloud's), whenever one arrives. */
 export function onToken(service: 'ya' | 'sc', listener: TokenListener) {
   tokenListeners[service].push(listener)
+}
+
+/** Called with the Music User Token (or the app's handle for one) an Apple Music sign-in gave. */
+export function onAppleMusicToken(listener: (token: string) => void) {
+  amTokenListeners.push(listener)
 }
 
 export function onSpotifyToken(listener: SpTokenListener) {

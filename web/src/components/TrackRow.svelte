@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tr } from '../lib/i18n.svelte'
-  import { track as trackOf } from '../lib/catalog'
+  import { likeable, track as trackOf } from '../lib/catalog'
   import { go, isLiked, like, player, playTrack } from '../lib/state.svelte'
   import { time } from '../lib/format'
   import Cover from './Cover.svelte'
@@ -81,9 +81,11 @@
     <!-- No length known (home's songs on YouTube, before it is asked for): nothing, not 0:00. -->
     <span class="dur">{t.duration ? time(t.duration) : ''}</span>
   {/if}
-  <button class="icon-btn s heart" class:on={liked} class:keep={liked} onclick={() => like(id)} aria-label={tr('Нравится')}>
-    <Icon name="favorite" fill={liked} size={22} />
-  </button>
+  {#if likeable(t.service)}
+    <button class="icon-btn s heart" class:on={liked} class:keep={liked} onclick={() => like(id)} aria-label={tr('Нравится')}>
+      <Icon name="favorite" fill={liked} size={22} />
+    </button>
+  {/if}
   <span class="more"><TrackMenu {id} /></span>
 </div>
 
