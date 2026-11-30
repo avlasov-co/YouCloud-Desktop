@@ -286,7 +286,7 @@ export interface ScTrack {
   artwork_url?: string | null
   permalink_url?: string
   user?: ScUser
-  publisher_metadata?: { artist?: string; explicit?: boolean } | null
+  publisher_metadata?: { artist?: string; explicit?: boolean; isrc?: string } | null
   media?: { transcodings: ScTranscoding[] }
   track_authorization?: string
   policy?: string

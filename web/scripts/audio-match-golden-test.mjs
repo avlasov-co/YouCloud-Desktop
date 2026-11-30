@@ -104,3 +104,30 @@ if (process.env.GOLDEN_WRITE) {
   assert.equal(Object.keys(got).length, Object.keys(want).length, 'same cases')
   console.log(`Audio match golden: ${Object.keys(want).length} cases unchanged`)
 }
+
+// Apple Music gives a song's ISRC; SoundCloud's publisher metadata sometimes has it too. Between
+// candidates the matcher scores alike, the one with the same ISRC goes first. Spotify passes none.
+{
+  const c = {
+    priority: 'sc',
+    connected: { yt: false, sc: true, ya: false },
+    search: {
+      sc: [
+        { id: 81, title: 'Song', user: { username: 'artist' }, duration: 180000, streamable: true, policy: 'ALLOW', media: { transcodings: [{ format: { protocol: 'hls' }, snipped: false }] }, publisher_metadata: { artist: 'Artist', isrc: 'GBAAA0000001' } },
+        { id: 82, title: 'Song', user: { username: 'artist' }, duration: 180000, streamable: true, policy: 'ALLOW', media: { transcodings: [{ format: { protocol: 'hls' }, snipped: false }] }, publisher_metadata: { artist: 'Artist', isrc: 'USBBB0000002' } },
+      ],
+    },
+  }
+  const track = { id: 'am:t:9', service: 'am', title: 'Song', artists: [{ id: 'am:a:9', name: 'Artist' }], duration: 180 }
+  const chosen = async (isrc) => {
+    const log = []
+    const modules = sources(c, log, true)
+    const audioMatch = load('../src/lib/services/audioMatch.ts', modules).exports
+    await audioMatch.findAudio(track, { noSourcesError: 'none', notFoundError: 'not found', failedError: 'failed', priority: 'sc', isrc, cacheKey: track.id })
+    return log[0]
+  }
+  assert.equal(await chosen(undefined), 'sc:81', 'without an ISRC, the first of equals')
+  assert.equal(await chosen('USBBB0000002'), 'sc:82', 'the same ISRC goes first')
+  assert.equal(await chosen('usbbb0000002'), 'sc:82', 'ISRCs compare without case')
+  console.log('Audio match: ISRC tie-break passed')
+}
