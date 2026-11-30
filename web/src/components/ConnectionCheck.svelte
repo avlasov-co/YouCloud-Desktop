@@ -39,6 +39,8 @@
       const first = await spotify.searchProbe(QUERY)
       return first ? `${first.artist} — ${first.title}` : tr('ответ пустой')
     },
+    // Not listed yet: the row appears with Apple Music's own module.
+    am: async () => tr('ответ пустой'),
   }
 
   /** The service answered, but not with everything: shown as a warning, not a failure. */
@@ -49,6 +51,7 @@
     ya: 'https://api.music.yandex.net/',
     yt: 'https://www.youtube.com/',
     sp: 'https://api-partner.spotify.com/',
+    am: 'https://api.music.apple.com/',
   }
 
   let ext = $state<string | null>(null)
@@ -57,7 +60,7 @@
     return onExtension((v) => (ext = v))
   })
 
-  let results = $state<Record<Service, Result>>({ sc: { state: 'idle' }, ya: { state: 'idle' }, yt: { state: 'idle' }, sp: { state: 'idle' } })
+  let results = $state<Record<Service, Result>>({ sc: { state: 'idle' }, ya: { state: 'idle' }, yt: { state: 'idle' }, sp: { state: 'idle' }, am: { state: 'idle' } })
   const busy = $derived(Object.values(results).some((r) => r.state === 'busy'))
 
   async function run() {

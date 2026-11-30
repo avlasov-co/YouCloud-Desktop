@@ -545,6 +545,7 @@ export const EN: Record<string, string> = {
   'Загружаем Spotify…': 'Loading Spotify…',
   'Возьму сессию open.spotify.com из этого браузера или открою вход':
     "I'll take the open.spotify.com session from this browser or open sign-in",
+  'Откроется вход Apple ID, окно закроется само': 'Apple ID sign-in opens; the window closes by itself',
   'cookie sp_dc с open.spotify.com': 'sp_dc cookie from open.spotify.com',
   'Вставить cookie sp_dc вручную': 'Paste sp_dc cookie manually',
   'Для входа в Spotify обнови расширение YouCloud до 0.10.0 или вставь sp_dc вручную':

@@ -251,7 +251,11 @@ supabase.auth.onAuthStateChange((event, session) => {
 
 // ------------------------------------------------------------------------------------ now playing
 
-const SERVICE_NAMES: Record<Service, string> = { sc: 'soundcloud', ya: 'yandex', yt: 'youtube', sp: 'spotify' }
+// Apple Music's name has no CHECK on now_playing; Android shows such a track without a service label.
+const SERVICE_NAMES: Record<Service, string> = { sc: 'soundcloud', ya: 'yandex', yt: 'youtube', sp: 'spotify', am: 'applemusic' }
+
+/** The service name friends see for what plays. */
+export const nowPlayingService = (s: Service): string => SERVICE_NAMES[s]
 
 type Snapshot = {
   title: string
@@ -269,7 +273,7 @@ function snapshot(t: Track, playing: boolean): Snapshot {
     title: t.title,
     artist: artistNames(t) || null,
     cover_url: t.cover?.startsWith('http') ? t.cover : null,
-    service: SERVICE_NAMES[t.service],
+    service: nowPlayingService(t.service),
     track_url: t.link ?? null,
     playing,
     started_at: playing ? new Date(Date.now() - player.position * 1000).toISOString() : null,

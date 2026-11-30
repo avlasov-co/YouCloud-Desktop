@@ -219,6 +219,7 @@ export const library: Record<Service, { liked: string; playlists: string[]; arti
   ya: { liked: 'ya-likes', playlists: ['ya-pl-car', 'ya-al-perelet', 'ya-pl-autumn', 'ya-day'], artists: ['severny', 'mart', 'lis', 'teply'] },
   yt: { liked: 'yt-liked', playlists: ['yt-pl-study', 'yt-al-harbor', 'yt-super', 'yt-al-golden'], artists: ['neon', 'cafe', 'orbit', 'hush'] },
   sp: { liked: 'sp:likes', playlists: [], artists: [] },
+  am: { liked: 'am:likes', playlists: [], artists: [] },
 }
 
 export const releasesOf = (artistId: string) =>

@@ -6,8 +6,10 @@
 
 import { i18n, pluralWord, tr } from './i18n.svelte'
 
-export type Service = 'sc' | 'ya' | 'yt' | 'sp'
+export type Service = 'sc' | 'ya' | 'yt' | 'sp' | 'am'
 
+/** The services the pages list everywhere. Apple Music isn't one: it is listed only where the
+ *  host has it (the desktop app; components add it through appleMusicSupported()). */
 export const SERVICES: { id: Service; name: string; short: string }[] = [
   { id: 'sc', name: 'SoundCloud', short: 'SoundCloud' },
   { id: 'ya', name: tr('Яндекс Музыка'), short: tr('Яндекс') },
@@ -15,7 +17,12 @@ export const SERVICES: { id: Service; name: string; short: string }[] = [
   { id: 'sp', name: 'Spotify', short: 'Spotify' },
 ]
 
-export const serviceName = (s: Service) => SERVICES.find((x) => x.id === s)!.name
+export const APPLE_MUSIC: { id: Service; name: string; short: string } = { id: 'am', name: 'Apple Music', short: 'AM' }
+
+/** Every service there is, for names and lookups. */
+export const ALL_SERVICES = [...SERVICES, APPLE_MUSIC]
+
+export const serviceName = (s: Service) => ALL_SERVICES.find((x) => x.id === s)!.name
 
 export interface ArtistRef {
   id: string
@@ -49,6 +56,9 @@ export interface Track {
   yt?: { videoId: string }
   /** What Spotify needs to locate and play it. */
   sp?: { id: string; uri: string }
+  /** Apple Music's song: catalog (false: only in the listener's library — an upload, a purchase), and
+   *  its ISRC when Apple gives one. Played like Spotify's, by a match on another service. */
+  am?: { id: string; catalog: boolean; isrc?: string }
 }
 
 export interface ScTranscoding {
@@ -155,7 +165,7 @@ export function putArtist(a: Artist): string {
 export const artistNames = (t: Track) => t.artists.map((a) => a.name).join(', ')
 
 export const serviceOf = (id: string): Service | null =>
-  id.startsWith('sc:') ? 'sc' : id.startsWith('ya:') ? 'ya' : id.startsWith('yt:') ? 'yt' : id.startsWith('sp:') ? 'sp' : null
+  id.startsWith('sc:') ? 'sc' : id.startsWith('ya:') ? 'ya' : id.startsWith('yt:') ? 'yt' : id.startsWith('sp:') ? 'sp' : id.startsWith('am:') ? 'am' : null
 
 // Colours for things without a cover, picked by id so each keeps its own.
 const PALETTE = ['#a8673a', '#5c6bc0', '#00897b', '#d81b60', '#7e57c2', '#f9a825', '#039be5', '#6d4c41', '#43a047', '#e64a19', '#8e24aa', '#00acc1']
