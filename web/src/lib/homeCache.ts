@@ -94,6 +94,9 @@ export function accountKeyFor(svc: Service): string {
   if (svc === 'sc') return accounts.sc ? `user:${accounts.sc.id}` : 'anon'
   if (svc === 'ya') return accounts.ya ? `user:${accounts.ya.uid}` : 'anon'
   if (svc === 'sp') return accounts.sp ? `user:${accounts.sp.id}` : 'anon'
+  // Apple gives no account id here: the token (or the app's handle) stands for the account, and a
+  // new sign-in clears this cache (login.ts).
+  if (svc === 'am') return accounts.am ? `user:${accounts.am.token.slice(-24)}` : 'anon'
   if (accounts.yt) return liveYtAccountKey()
   if (!ytResolved) return getYtAccountHint() ?? 'anon'
   return 'anon'

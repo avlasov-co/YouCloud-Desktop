@@ -7,6 +7,7 @@ import { artist, defaultCatalog, serviceOf, track, type CatalogContext, type Ser
 import { invalidateServiceHomeCache } from './homeCache'
 import * as mock from './mock'
 import { clearPageCache, getCachedArtist, getCachedSet, putCachedArtist, putCachedSet } from './pageCache'
+import * as applemusic from './services/applemusic'
 import * as soundcloud from './services/soundcloud'
 import * as spotify from './services/spotify'
 import * as yandex from './services/yandex'
@@ -54,7 +55,7 @@ export interface Library {
 }
 
 export const signedIn = (svc: Service) =>
-  svc === 'sc' ? !!accounts.sc : svc === 'ya' ? !!accounts.ya : svc === 'sp' ? !!accounts.sp : accounts.yt
+  svc === 'sc' ? !!accounts.sc : svc === 'ya' ? !!accounts.ya : svc === 'sp' ? !!accounts.sp : svc === 'am' ? !!accounts.am : accounts.yt
 
 export async function artistFollowing(id: string): Promise<boolean> {
   if (id.startsWith('sc:u:')) return soundcloud.artistFollowing(id)
@@ -102,6 +103,7 @@ export async function home(svc: Service, cat: CatalogContext = defaultCatalog): 
   if (svc === 'sc') return tidy(await soundcloud.home(cat))
   if (svc === 'ya') return tidy(await yandex.home(cat))
   if (svc === 'sp') return tidy(await spotify.home(cat))
+  if (svc === 'am') return tidy(await applemusic.home(cat))
   return tidy(await youtube.home(cat))
 }
 
@@ -111,6 +113,7 @@ async function fetchRawSet(id: string, cat: CatalogContext = defaultCatalog): Pr
   if (svc === 'ya') return yandex.loadSet(id, cat)
   if (svc === 'yt') return youtube.loadSet(id, cat)
   if (svc === 'sp') return spotify.loadSet(id, cat)
+  if (svc === 'am') return applemusic.loadSet(id, cat)
   return cat.set(id)
 }
 
@@ -171,6 +174,7 @@ async function artistIn(id: string): Promise<ArtistPage> {
     if (!id.startsWith('sp:a:')) throw new Error(tr('У этого исполнителя нет страницы в Spotify'))
     return spotify.loadArtist(id)
   }
+  if (svc === 'am') return applemusic.loadArtist(id)
   return {
     artist: id,
     top: mock.tracksOfArtist(id).map((t) => t.id),
@@ -201,6 +205,7 @@ async function searchIn(svc: Service, q: string): Promise<SearchResult> {
   }
   if (svc === 'ya') return yandex.search(q)
   if (svc === 'sp') return spotify.search(q)
+  if (svc === 'am') return applemusic.search(q)
   return youtube.search(q)
 }
 
@@ -222,7 +227,9 @@ export async function library(svc: Service, cat: CatalogContext = defaultCatalog
         ? await yandex.library(cat, opts)
         : svc === 'sp'
           ? await spotify.library(cat, opts)
-          : await youtube.library(cat, opts)
+          : svc === 'am'
+            ? await applemusic.library(cat, opts)
+            : await youtube.library(cat, opts)
   return { ...l, likedIds: unique(l.likedIds), playlists: unique(l.playlists), artists: unique(l.artists) }
 }
 
@@ -254,6 +261,7 @@ export async function stream(t: Track): Promise<Stream | null> {
   if (t.sc) return soundcloud.stream(t)
   if (t.ya) return { url: await yandex.stream(t), hls: false }
   if (t.sp) return spotify.stream(t)
+  if (t.am) return applemusic.stream(t)
   if (t.yt) return youtube.stream(t)
   return null
 }
@@ -261,6 +269,7 @@ export async function stream(t: Track): Promise<Stream | null> {
 /** [t]'s stream wouldn't play: true when the service has another way to give it, tried next time. */
 export function streamFailed(t: Track): boolean {
   if (t.sp) return spotify.streamFailed(t)
+  if (t.am) return applemusic.streamFailed(t)
   return t.yt ? youtube.streamFailed(t.yt.videoId) : false
 }
 
@@ -268,6 +277,7 @@ export function streamFailed(t: Track): boolean {
 export async function relatedTo(t: Track): Promise<string[]> {
   if (t.sc) return soundcloud.related(t)
   if (t.sp) return spotify.related(t)
+  if (t.am) return applemusic.related(t)
   if (t.yt) return (await youtube.radio(t)).filter((id) => id !== t.id)
   return []
 }

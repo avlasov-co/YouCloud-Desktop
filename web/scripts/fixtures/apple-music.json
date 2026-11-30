@@ -1,0 +1,31 @@
+{
+  "/v1/me/storefront": { "data": [{ "id": "es", "type": "storefronts", "attributes": { "name": "Spain" } }] },
+  "/v1/me/library/songs?limit=100&offset=0&include=catalog": {
+    "data": [
+      { "id": "i.lib1", "type": "library-songs", "attributes": { "name": "Upload", "artistName": "Me", "albumName": "Home Tapes", "durationInMillis": 61000, "artwork": { "url": "https://is1.mzstatic.com/a/{w}x{h}bb.jpg" }, "playParams": { "id": "i.lib1", "kind": "song", "isLibrary": true } } },
+      { "id": "i.lib2", "type": "library-songs", "attributes": { "name": "Catalog One", "artistName": "Band", "albumName": "LP", "durationInMillis": 200500, "playParams": { "id": "i.lib2", "kind": "song", "isLibrary": true, "catalogId": "111" } },
+        "relationships": { "catalog": { "data": [{ "id": "111", "type": "songs", "attributes": { "name": "Catalog One", "artistName": "Band", "albumName": "LP", "durationInMillis": 200500, "isrc": "USAB12300001", "url": "https://music.apple.com/es/album/lp/100?i=111" } }] } } }
+    ],
+    "meta": { "total": 150 }
+  },
+  "/v1/me/library/songs?limit=100&offset=100&include=catalog": {
+    "data": [{ "id": "i.lib3", "type": "library-songs", "attributes": { "name": "Third", "artistName": "Band", "durationInMillis": 180000, "playParams": { "id": "i.lib3", "kind": "song", "isLibrary": true } } }],
+    "meta": { "total": 150 }
+  },
+  "/v1/catalog/es/search?term=band&types=songs%2Calbums%2Cartists%2Cplaylists&limit=25": {
+    "results": {
+      "songs": { "data": [{ "id": "222", "type": "songs", "attributes": { "name": "Hit", "artistName": "Band", "durationInMillis": 150000, "isrc": "USAB12300002", "artwork": { "url": "https://is1.mzstatic.com/b/{w}x{h}bb.jpg" } }, "relationships": { "artists": { "data": [{ "id": "789", "type": "artists" }] } } }] },
+      "albums": { "data": [{ "id": "100", "type": "albums", "attributes": { "name": "LP", "artistName": "Band", "trackCount": 10 } }] },
+      "artists": { "data": [{ "id": "789", "type": "artists", "attributes": { "name": "Band" } }] },
+      "playlists": { "data": [{ "id": "pl.abc", "type": "playlists", "attributes": { "name": "Mix", "curatorName": "Apple Music" } }] }
+    }
+  },
+  "/v1/me/recommendations?limit=10": {
+    "data": [{ "id": "r1", "type": "personal-recommendation", "attributes": { "title": { "stringForDisplay": "Made for You" } },
+      "relationships": { "contents": { "data": [{ "id": "pl.pm1", "type": "playlists", "attributes": { "name": "Favourites Mix" } }, { "id": "100", "type": "albums", "attributes": { "name": "LP", "artistName": "Band" } }] } } }]
+  },
+  "/v1/me/recent/played?limit=10": {
+    "data": [{ "id": "p.lib9", "type": "library-playlists", "attributes": { "name": "My list" } }, { "id": "101", "type": "albums", "attributes": { "name": "EP", "artistName": "Band" } }]
+  },
+  "/v1/catalog/es/songs/456": { "data": [{ "id": "456", "type": "songs", "attributes": { "name": "Linked", "artistName": "Band", "durationInMillis": 100000, "isrc": "USAB12300004" } }] }
+}

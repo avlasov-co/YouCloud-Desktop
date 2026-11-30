@@ -2,6 +2,7 @@
 // back into something to play or open — as the app's SharedLinks opens shared links.
 
 import { tr } from './i18n.svelte'
+import * as applemusic from './services/applemusic'
 import * as soundcloud from './services/soundcloud'
 import * as spotify from './services/spotify'
 import * as yandex from './services/yandex'
@@ -32,6 +33,13 @@ export async function openLink(link: string, context = ''): Promise<void> {
       const found = await spotify.resolve(link)
       if (!found) throw new Error(tr('Spotify не узнал ссылку'))
       if (found.kind === 'track') playQueue([found.id], 0, context, null, { kind: 'related' })
+      else go(`${found.kind === 'set' ? 'set' : 'artist'}/${found.id}`)
+      return
+    }
+    if (host === 'music.apple.com') {
+      const found = await applemusic.resolve(link)
+      if (!found) throw new Error(tr('Apple Music не узнал ссылку'))
+      if (found.kind === 'track') playQueue([found.id], 0, context)
       else go(`${found.kind === 'set' ? 'set' : 'artist'}/${found.id}`)
       return
     }

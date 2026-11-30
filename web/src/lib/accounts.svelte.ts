@@ -25,6 +25,14 @@ export interface SpAccount {
   spDc?: string
 }
 
+/** Apple Music, in the desktop app: a Music User Token, or the app's handle for its web player
+ *  sign-in (the app keeps the real one). The storefront ('es') is asked once. */
+export interface AmAccount {
+  token: string
+  storefront: string
+  name?: string
+}
+
 function load<T>(key: string): T | null {
   try {
     const raw = localStorage.getItem('yc.acc.' + key)
@@ -47,6 +55,7 @@ export const accounts = $state({
   sc: load<ScAccount>('sc'),
   ya: load<YaAccount>('ya'),
   sp: load<SpAccount>('sp'),
+  am: load<AmAccount>('am'),
   /** Whether this browser is signed in on YouTube: the extension signs YouTube's requests with it. */
   yt: false,
   /** The YouTube account those requests come back as — proof the session took. */
@@ -71,4 +80,9 @@ export function setYandex(account: YaAccount | null) {
 export function setSpotify(account: SpAccount | null) {
   accounts.sp = account
   save('sp', account)
+}
+
+export function setAppleMusic(account: AmAccount | null) {
+  accounts.am = account
+  save('am', account)
 }

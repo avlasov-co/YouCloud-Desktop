@@ -320,4 +320,7 @@ export function onSpotifyToken(listener: SpTokenListener) {
   spTokenListeners.push(listener)
 }
 
+/** Apple Music: the desktop app signs its requests (desktop/src-tauri/src/apple_music.rs). */
+export const appleMusicSupported = () => hostCan('am')
+
 export const spotifySupported = () => !!version && (builtIn() ? capabilities.has('sp-login') : !older(version, [0, 10, 0]))

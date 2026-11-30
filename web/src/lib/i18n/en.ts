@@ -546,6 +546,18 @@ export const EN: Record<string, string> = {
   'Возьму сессию open.spotify.com из этого браузера или открою вход':
     "I'll take the open.spotify.com session from this browser or open sign-in",
   'Откроется вход Apple ID, окно закроется само': 'Apple ID sign-in opens; the window closes by itself',
+  'Недавно слушал': 'Recently played',
+  'Apple Music: вход истёк — войди снова в Настройках': 'Apple Music: sign-in expired — sign in again in Settings',
+  'Apple Music не назвал страну магазина': "Apple Music didn't name your storefront",
+  'Apple Music не знает такой подборки': "Apple Music doesn't know this collection",
+  'Apple Music не нашёл подборку': "Apple Music didn't find the collection",
+  'У этого исполнителя нет страницы в Apple Music': 'This artist has no page on Apple Music',
+  'Apple Music не нашёл исполнителя': "Apple Music didn't find the artist",
+  'Подключи YouTube Music, SoundCloud или Яндекс Музыку в Настройках, чтобы слушать треки Apple Music':
+    'Connect YouTube Music, SoundCloud or Yandex Music in Settings to listen to Apple Music tracks',
+  'Apple Music: не нашёл, где послушать «%s»': 'Apple Music: found nowhere to play “%s”',
+  'Не удалось включить трек Apple Music': "Couldn't play the Apple Music track",
+  'Apple Music не узнал ссылку': "Apple Music didn't recognise the link",
   'cookie sp_dc с open.spotify.com': 'sp_dc cookie from open.spotify.com',
   'Вставить cookie sp_dc вручную': 'Paste sp_dc cookie manually',
   'Для входа в Spotify обнови расширение YouCloud до 0.10.0 или вставь sp_dc вручную':
