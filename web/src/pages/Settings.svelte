@@ -4,6 +4,7 @@
   import { plural } from '../lib/format'
   import { type Service } from '../lib/catalog'
   import { shown } from '../lib/shownServices.svelte'
+  import LocalFolders from '../components/LocalFolders.svelte'
   import { openLink } from '../lib/links'
   import { avatarUrl, setShareListening, shownName, signOut, social, socialMessage, type ShowcaseItem } from '../lib/social.svelte'
   import AccountForm from '../components/AccountForm.svelte'
@@ -186,7 +187,7 @@
   <section class="card glass rise">
     <h2 class="headline title">{tr('Сервисы')}</h2>
     <p class="muted lead">{tr('Токены хранятся только в этом браузере и уходят только в свой сервис — через Worker или расширение.')}</p>
-    {#each shown.services as s (s.id)}
+    {#each shown.services.filter((x) => x.id !== 'lo') as s (s.id)}
       {@const name = accountName(s.id)}
       <div class="account">
         <span class="glyph" class:on={!!name}><ServiceGlyph service={s.id} size={26} /></span>
@@ -241,6 +242,10 @@
       {/if}
     {/each}
   </section>
+
+  {#if shown.services.some((x) => x.id === 'lo')}
+    <LocalFolders />
+  {/if}
 
   <section class="card glass rise">
     <h2 class="headline title">{tr('Медиатека')}</h2>

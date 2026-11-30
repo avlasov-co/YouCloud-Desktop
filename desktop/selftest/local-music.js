@@ -7,6 +7,9 @@
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
   const results = {}
   const check = (name, pass, detail) => (results[name] = { pass: !!pass, detail: String(detail) })
+  // Stuck somewhere: report what got this far, before the app's hard limit hides it all.
+  let step = 'start'
+  setTimeout(() => invoke('selftest_done', { ok: false, results: { ...results, watchdog: { pass: false, detail: `stuck at ${step}` } } }), 85000)
   let seq = 9000
   const call = (name, args, timeout = 30000) =>
     new Promise((resolve) => {
@@ -64,10 +67,50 @@
     played = String(e)
   }
   audio.pause()
+  step = 'audio-plays'
   check('audio-plays', played === true, `${played} t=${audio.currentTime} err=${audio.error?.code}`)
+
+  // The site: the «Мои файлы» tab, the Settings card with the folder, the files listed, one played
+  // through the player — its <audio> takes the sound from the loopback.
+  const until = async (f, ms = 10000) => {
+    for (let i = 0; i < ms / 200; i++) {
+      const v = await f()
+      if (v) return v
+      await sleep(200)
+    }
+    return null
+  }
+  let heard = null
+  const play0 = HTMLMediaElement.prototype.play
+  HTMLMediaElement.prototype.play = function () {
+    heard = this
+    return play0.apply(this, arguments)
+  }
+  const tab = await until(() => [...document.querySelectorAll('.services button')].find((b) => /Мои файлы|My files/.test(b.getAttribute('aria-label') ?? '')))
+  step = 'ui-tab'
+  check('ui-tab', !!tab, [...document.querySelectorAll('.services button')].map((b) => b.getAttribute('aria-label')).join(','))
+  location.hash = '#/settings'
+  const card = await until(() => document.querySelector('.local-folders'))
+  step = 'ui-settings-folders'
+  check('ui-settings-folders', !!card && card.textContent.includes(dir), card ? card.textContent.replace(/\s+/g, ' ').slice(0, 200) : 'no card')
+  location.hash = '#/set/lo:all'
+  const listed = await until(() => {
+    const text = document.querySelector('main')?.textContent ?? ''
+    return text.includes('One') && text.includes('Два')
+  })
+  step = 'ui-files-listed'
+  check('ui-files-listed', !!listed, (document.querySelector('main')?.textContent ?? '').replace(/\s+/g, ' ').slice(0, 200))
+  check('ui-no-like', document.querySelectorAll('button.heart').length === 0, document.querySelectorAll('button.heart').length)
+  const playOne = [...document.querySelectorAll('button.art')].find((b) => /One/.test(b.getAttribute('aria-label') ?? ''))
+  playOne?.click()
+  const going = await until(() => heard && heard.src.startsWith(`${proxyBase}/lo/`) && heard.currentTime > 0 && heard)
+  step = 'ui-plays-from-loopback'
+  check('ui-plays-from-loopback', !!going, heard ? `${heard.src} t=${heard.currentTime} err=${heard.error?.code}` : 'nothing played')
+  heard?.pause()
 
   await call('lo-remove-folder', { path: dir })
   const after = await call('lo-library')
+  step = 'remove-folder'
   check('remove-folder', after.value?.tracks?.length === 0 && (await call('lo-folders')).value?.folders?.length === 0, JSON.stringify(after).slice(0, 200))
 
   await invoke('selftest_done', { ok: Object.values(results).every((r) => r.pass), results })
