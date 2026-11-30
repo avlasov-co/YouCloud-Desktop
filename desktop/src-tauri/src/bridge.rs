@@ -28,7 +28,7 @@ use crate::{
 /// The extension version the bridge equals (the site checks what it can do by it): Masaki's.
 pub const BRIDGE_VERSION: &str = "0.13.0";
 /// Masaki's, less 'yt-video' (the helper's yt-dlp gives sound only; the site doesn't ask yet).
-pub const CAPABILITIES: [&str; 4] = ["sc-page-writes", "sp-login", "presence", "am"];
+pub const CAPABILITIES: [&str; 5] = ["sc-page-writes", "sp-login", "presence", "am", "local"];
 
 /// The only Apple Music host the site may ask; the app may send the request on to the web
 /// player's API instead (apple_music.rs).
@@ -386,6 +386,9 @@ pub async fn yc_presence(state: State<'_, AppState>, track: Option<Value>) -> Re
 #[tauri::command]
 pub async fn yc_call(app: AppHandle, name: String, args: Option<Value>) -> Result<Answer, ()> {
     if let Some(answer) = logins::call(&app, &name, args.as_ref()).await {
+        return Ok(answer);
+    }
+    if let Some(answer) = crate::local_music::call(&app, &name, args.as_ref()).await {
         return Ok(answer);
     }
     if let Some(answer) = apple_music::call(&app, &name, args.as_ref()).await {

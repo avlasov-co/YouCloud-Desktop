@@ -179,6 +179,31 @@ pub fn selftest_developer_token(app: tauri::AppHandle, token: Option<String>) {
     app.state::<crate::app::AppState>().apple.set_developer(token);
 }
 
+/// A folder of music for a self-test: under a Cyrillic name, two tagged WAVs (2 s and 1 s) and a
+/// cover.jpg. Its path.
+#[tauri::command]
+pub fn selftest_local_fixture() -> Result<String, String> {
+    use lofty::{config::WriteOptions, prelude::*, tag::{Tag, TagType}};
+    if std::env::var_os("YOUCLOUD_SELFTEST").is_none() {
+        return Err("not a self-test".into());
+    }
+    let dir = std::env::temp_dir().join(format!("yc-local-{}", hex::encode(rand::random::<[u8; 6]>()))).join("Музыка");
+    let songs = [("Band/LP/01 one.wav", 2, "One", "Band", "LP", 1), ("Группа/Альбом/01.wav", 1, "Два", "Группа", "Альбом", 1)];
+    for (rel, secs, title, artist, album, n) in songs {
+        let path = dir.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
+        std::fs::write(&path, crate::local_music::wav(secs)).map_err(|e| e.to_string())?;
+        let mut tag = Tag::new(TagType::RiffInfo);
+        tag.set_title(title.into());
+        tag.set_artist(artist.into());
+        tag.set_album(album.into());
+        tag.set_track(n);
+        tag.save_to_path(&path, WriteOptions::default()).map_err(|e| e.to_string())?;
+    }
+    std::fs::write(dir.join("Band/LP/cover.jpg"), [0xff, 0xd8, 0xff, 0xe0, 0, 0x10, b'J', b'F', b'I', b'F', 0, 0xff, 0xd9]).map_err(|e| e.to_string())?;
+    Ok(dir.to_string_lossy().into_owned())
+}
+
 /// The fixtures' base address.
 #[tauri::command]
 pub fn selftest_fixtures(app: tauri::AppHandle) -> String {

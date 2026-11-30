@@ -20,6 +20,7 @@
     "allow-selftest-forget-cookie",
     "allow-selftest-developer-token",
     "allow-selftest-console-windows",
-    "allow-selftest-restart-helper"
+    "allow-selftest-restart-helper",
+    "allow-selftest-local-fixture"
   ]
 }

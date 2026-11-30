@@ -39,7 +39,7 @@ fn ok(body: &'static str) -> Reply {
 async fn start(reply_for: impl Fn(&UpstreamRequest) -> Reply + Send + Sync + 'static) -> (Loopback, Arc<Mutex<Vec<UpstreamRequest>>>) {
     let calls = Arc::new(Mutex::new(Vec::new()));
     let relay = Relay::new(Policy::load(), Arc::new(Fake { calls: calls.clone(), reply_for: Box::new(reply_for) }), None);
-    let lb = loopback::start(Arc::new(relay), vec![APP.to_owned()]).await.unwrap();
+    let lb = loopback::start(Arc::new(relay), Arc::default(), vec![APP.to_owned()]).await.unwrap();
     (lb, calls)
 }
 

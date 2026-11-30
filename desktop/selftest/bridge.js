@@ -27,7 +27,7 @@
     const hello = await ask({ kind: 'ping' })
     const caps = JSON.stringify(hello?.capabilities ?? null)
     check('hello', hello?.host === 'desktop' && hello?.version === '0.13.0', JSON.stringify(hello))
-    check('capabilities', caps === JSON.stringify(['sc-page-writes', 'sp-login', 'presence', 'am']), caps)
+    check('capabilities', caps === JSON.stringify(['sc-page-writes', 'sp-login', 'presence', 'am', 'local']), caps)
     check('proxy-base', /^http:\/\/127\.0\.0\.1:\d+\/[0-9a-f]{64}$/.test(hello?.proxyBase ?? ''), hello?.proxyBase)
     check('data-host', document.documentElement.dataset.host === 'desktop', document.documentElement.dataset.host)
 

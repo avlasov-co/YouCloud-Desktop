@@ -16,6 +16,10 @@ use std::{
 
 use lofty::prelude::*;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use tauri::{AppHandle, Manager};
+
+use crate::{app::AppState, bridge::Answer};
 
 /// What the webviews play, as files: by extension.
 pub const AUDIO: [&str; 8] = ["mp3", "m4a", "aac", "flac", "wav", "ogg", "oga", "opus"];
@@ -240,4 +244,163 @@ pub fn wav(secs: u32) -> Vec<u8> {
     v.extend_from_slice(&data_len.to_le_bytes());
     v.resize(44 + data_len as usize, 0);
     v
+}
+
+// ------------------------------------------------------------------------------- the app's library
+
+/// The folders, the index by id, and where both are kept.
+#[derive(Default)]
+pub struct Library {
+    folders: std::sync::Mutex<Vec<PathBuf>>,
+    tracks: std::sync::RwLock<HashMap<String, LocalTrack>>,
+    /// The folder the lists are kept in; set once the app knows it (load).
+    home: std::sync::Mutex<Option<PathBuf>>,
+    /// One scan at a time.
+    scanning: tokio::sync::Mutex<()>,
+}
+
+#[derive(Serialize, Deserialize, Default)]
+struct Saved {
+    folders: Vec<PathBuf>,
+}
+
+const FOLDERS_FILE: &str = "local-music.json";
+const CACHE_FILE: &str = "local-library.json";
+
+impl Library {
+    /// The track [id] names, if it is in the library.
+    pub fn get(&self, id: &str) -> Option<LocalTrack> {
+        self.tracks.read().unwrap().get(id).cloned()
+    }
+
+    fn folders(&self) -> Vec<PathBuf> {
+        self.folders.lock().unwrap().clone()
+    }
+
+    /// Reads the folder list and the cache kept in [home] (the app's config folder).
+    pub fn load(&self, home: PathBuf) {
+        let saved: Saved = fs::read(home.join(FOLDERS_FILE)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let cached: Vec<LocalTrack> = fs::read(home.join(CACHE_FILE)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        *self.folders.lock().unwrap() = saved.folders;
+        *self.tracks.write().unwrap() = cached.into_iter().map(|t| (t.id.clone(), t)).collect();
+        *self.home.lock().unwrap() = Some(home);
+    }
+
+    fn save(&self) {
+        let Some(dir) = self.home.lock().unwrap().clone() else { return };
+        let _ = fs::create_dir_all(&dir);
+        let folders = Saved { folders: self.folders() };
+        let tracks: Vec<LocalTrack> = self.tracks.read().unwrap().values().cloned().collect();
+        if let Ok(b) = serde_json::to_vec_pretty(&folders) {
+            let _ = fs::write(dir.join(FOLDERS_FILE), b);
+        }
+        if let Ok(b) = serde_json::to_vec(&tracks) {
+            let _ = fs::write(dir.join(CACHE_FILE), b);
+        }
+    }
+
+    /// Scans the folders again (off the async threads), keeping what is unchanged. The number of tracks.
+    pub async fn rescan(self: &std::sync::Arc<Self>) -> usize {
+        let _one = self.scanning.lock().await;
+        let folders = self.folders();
+        let cache: HashMap<PathBuf, LocalTrack> = self.tracks.read().unwrap().values().map(|t| (t.path.clone(), t.clone())).collect();
+        let found = tokio::task::spawn_blocking(move || scan(&folders, &cache)).await.unwrap_or_default();
+        let n = found.len();
+        *self.tracks.write().unwrap() = found.into_iter().map(|t| (t.id.clone(), t)).collect();
+        self.save();
+        n
+    }
+
+    fn summary(&self) -> Value {
+        let mut list: Vec<LocalTrack> = self.tracks.read().unwrap().values().cloned().collect();
+        list.sort_by(|a, b| a.path.cmp(&b.path));
+        let tracks: Vec<Value> = list
+            .iter()
+            .map(|t| {
+                serde_json::json!({
+                    "id": t.id, "title": t.title, "artists": t.artists, "album": t.album, "albumArtist": t.album_artist,
+                    "trackNo": t.track_no, "discNo": t.disc_no, "year": t.year,
+                    "duration": (t.duration_ms + 500) / 1000, "added": t.mtime, "art": t.art != Art::None,
+                })
+            })
+            .collect();
+        serde_json::json!({ "tracks": tracks })
+    }
+}
+
+/// The content type a file is served with, by its extension.
+pub fn content_type(path: &Path) -> &'static str {
+    match path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref() {
+        Some("mp3") => "audio/mpeg",
+        Some("m4a") => "audio/mp4",
+        Some("aac") => "audio/aac",
+        Some("flac") => "audio/flac",
+        Some("wav") => "audio/wav",
+        Some("ogg" | "oga") => "audio/ogg",
+        Some("opus") => "audio/ogg; codecs=opus",
+        Some("png") => "image/png",
+        Some("jpg" | "jpeg") => "image/jpeg",
+        _ => "application/octet-stream",
+    }
+}
+
+/// [t]'s cover: its embedded picture's bytes and type, or the folder picture's.
+pub fn cover(t: &LocalTrack) -> Option<(Vec<u8>, String)> {
+    match &t.art {
+        Art::None => None,
+        Art::File(p) => fs::read(p).ok().map(|b| (b, content_type(p).to_owned())),
+        Art::Embedded => {
+            let file = lofty::read_from_path(&t.path).ok()?;
+            let tag = file.primary_tag().or_else(|| file.first_tag())?;
+            let pic = tag.pictures().first()?;
+            let mime = pic.mime_type().map(|m| m.as_str().to_owned()).unwrap_or_else(|| "image/jpeg".into());
+            Some((pic.data().to_vec(), mime))
+        }
+    }
+}
+
+fn library(app: &AppHandle) -> std::sync::Arc<Library> {
+    app.state::<AppState>().local.clone()
+}
+
+/// The folder a typed path names, in a self-test any; otherwise as valid_folder allows.
+fn folder_arg(args: Option<&Value>) -> Result<PathBuf, String> {
+    let raw = args.and_then(|a| a.get("path")).and_then(Value::as_str).map(str::trim).unwrap_or("");
+    if raw.is_empty() {
+        return Err("Укажи папку".into());
+    }
+    valid_folder(Path::new(raw))
+}
+
+/// The `yc_call` names this module answers; None for others.
+pub async fn call(app: &AppHandle, name: &str, args: Option<&Value>) -> Option<Answer> {
+    let lib = library(app);
+    Some(match name {
+        "lo-folders" => {
+            let folders = lib.folders();
+            // The system's Music folder, offered while it isn't added.
+            let suggested = app.path().audio_dir().ok().filter(|d| d.is_dir() && !folders.iter().any(|f| f == d));
+            Answer::value(serde_json::json!({ "folders": folders, "suggested": suggested }))
+        }
+        "lo-add-folder" => match folder_arg(args) {
+            Ok(dir) => {
+                {
+                    let mut folders = lib.folders.lock().unwrap();
+                    if !folders.contains(&dir) {
+                        folders.push(dir);
+                    }
+                }
+                Answer::value(serde_json::json!({ "count": lib.rescan().await }))
+            }
+            Err(e) => Answer::error(e),
+        },
+        "lo-remove-folder" => {
+            let raw = args.and_then(|a| a.get("path")).and_then(Value::as_str).unwrap_or("");
+            lib.folders.lock().unwrap().retain(|f| f.as_os_str() != raw);
+            Answer::value(serde_json::json!({ "count": lib.rescan().await }))
+        }
+        "lo-scan" => Answer::value(serde_json::json!({ "count": lib.rescan().await })),
+        "lo-library" => Answer::value(lib.summary()),
+        _ => return None,
+    })
 }

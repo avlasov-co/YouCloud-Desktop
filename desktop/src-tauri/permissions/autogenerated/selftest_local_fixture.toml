@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-selftest-local-fixture"
+description = "Enables the selftest_local_fixture command without any pre-configured scope."
+commands.allow = ["selftest_local_fixture"]
+
+[[permission]]
+identifier = "deny-selftest-local-fixture"
+description = "Denies the selftest_local_fixture command without any pre-configured scope."
+commands.deny = ["selftest_local_fixture"]
