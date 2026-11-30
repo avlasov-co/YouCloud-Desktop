@@ -20,7 +20,7 @@ use url::Url;
 
 use crate::{
     app::AppState,
-    cookies, logins, sc_writes,
+    apple_music, cookies, logins, sc_writes,
     relay::UpstreamRequest,
     youtube_auth,
 };
@@ -28,8 +28,12 @@ use crate::{
 /// The extension version the bridge equals (the site checks what it can do by it): Masaki's.
 pub const BRIDGE_VERSION: &str = "0.13.0";
 /// Masaki's, less 'yt-video' (the helper's yt-dlp gives sound only; the site doesn't ask yet).
-pub const CAPABILITIES: [&str; 3] = ["sc-page-writes", "sp-login", "presence"];
+pub const CAPABILITIES: [&str; 4] = ["sc-page-writes", "sp-login", "presence", "am"];
 
+/// The only Apple Music host the site may ask; the app may send the request on to the web
+/// player's API instead (apple_music.rs).
+const APPLE_API: &str = "api.music.apple.com";
+const APPLE_WEB_API: &str = "amp-api.music.apple.com";
 const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
 const YOUTUBE_HOSTS: [&str; 3] = ["music.youtube.com", "www.youtube.com", "youtubei.googleapis.com"];
 const SPOTIFY_API: [&str; 3] = ["api-partner.spotify.com", "spclient.wg.spotify.com", "api.spotify.com"];
@@ -122,7 +126,12 @@ fn under(host: &str, domain: &str) -> bool {
 
 /// The extension's host_permissions (web/extension/manifest.json), as Masaki's bridge allows.
 pub fn allowed(host: &str) -> bool {
-    SPOTIFY_HOSTS.contains(&host) || under(host, "yandex.net") || YOUTUBE_HOSTS.contains(&host) || under(host, "googlevideo.com")
+    SPOTIFY_HOSTS.contains(&host) || under(host, "yandex.net") || YOUTUBE_HOSTS.contains(&host) || under(host, "googlevideo.com") || host == APPLE_API
+}
+
+/// Where the app itself may send a request: what the site may ask, and Apple's web player API.
+fn may_send(host: &str) -> bool {
+    allowed(host) || host == APPLE_WEB_API
 }
 
 /// Per host, what the service expects: Some sets, None removes.
@@ -136,6 +145,9 @@ fn profile(host: &str) -> Vec<(&'static str, Option<&'static str>)> {
     }
     if SPOTIFY_HOSTS.contains(&host) {
         return vec![("user-agent", Some(UA)), ("origin", Some("https://open.spotify.com")), ("referer", Some("https://open.spotify.com/"))];
+    }
+    if host == APPLE_API {
+        return vec![("user-agent", Some(UA)), ("origin", Some("https://music.apple.com")), ("referer", Some("https://music.apple.com/"))];
     }
     vec![("user-agent", Some(UA)), ("origin", Some("https://www.youtube.com")), ("referer", Some("https://www.youtube.com/"))]
 }
@@ -205,6 +217,11 @@ pub fn build_request(req: &FetchRequest, jar: &Jar, now: u64) -> Result<Upstream
                 set_op(&mut ops, "cookie", Some(c.clone()));
             }
         }
+    } else if host == APPLE_API {
+        // Signed by the app alone (apple_music::authorize): nothing the site sends stands in.
+        for name in ["cookie", "authorization", "media-user-token"] {
+            headers.remove(name);
+        }
     } else {
         for (k, v) in &req.overrides {
             set_op(&mut ops, &k.to_ascii_lowercase(), v.clone());
@@ -259,6 +276,7 @@ pub async fn yc_fetch(app: AppHandle, state: State<'_, AppState>, request: Fetch
 
 async fn fetch(app: &AppHandle, state: &AppState, mut req: FetchRequest) -> Answer {
     let binary = req.binary == Some(true);
+    let mut am_retried = false;
     for _ in 0..=REDIRECTS {
         let jar = if req.session.is_some() && is_youtube(&req.url) { Jar(cookies::for_url(app, &req.url).await) } else { Jar::default() };
         let ask = match build_request(&req, &jar, now()) {
@@ -273,10 +291,27 @@ async fn fetch(app: &AppHandle, state: &AppState, mut req: FetchRequest) -> Answ
                 return Answer { status: Some(401), body: Some(r#"{"error":"Spotify session expired"}"#.into()), ..Default::default() };
             }
         }
+        let apple = apple_music::is_api(&ask.url);
+        let mut am_web = false;
+        if apple {
+            match apple_music::prepare(app, &mut ask).await {
+                Ok(web) => am_web = web,
+                Err(_) => return Answer { status: Some(401), body: Some(r#"{"error":"Apple Music: not signed in"}"#.into()), ..Default::default() },
+            }
+        }
         let credentials = ask.headers.contains_key("authorization") || ask.headers.contains_key("cookie");
         let method = ask.method.clone();
         let from = ask.url.clone();
-        let reply = match tokio::time::timeout(Duration::from_secs(45), state.relay.forward_with(ask, allowed)).await {
+        // A self-test's fixture Apple Music API is plain HTTP on 127.0.0.1.
+        let fixture = state.services.fixture.as_deref().is_some_and(|b| ask.url.starts_with(&format!("{b}/")));
+        let send = async {
+            if fixture {
+                state.relay.forward_unchecked(ask).await
+            } else {
+                state.relay.forward_with(ask, may_send).await
+            }
+        };
+        let reply = match tokio::time::timeout(Duration::from_secs(45), send).await {
             Ok(Ok(r)) => r,
             Ok(Err(e)) => return Answer::error(e.to_string()),
             Err(_) => return Answer::error("timed out"),
@@ -292,7 +327,13 @@ async fn fetch(app: &AppHandle, state: &AppState, mut req: FetchRequest) -> Answ
                 continue;
             }
         }
-        if !spotify && (300..400).contains(&reply.status) && reply.status != 304 {
+        // Apple's web player token expires: on its refusal, a fresh one and one more try.
+        if apple && am_web && reply.status == 401 && !am_retried {
+            am_retried = true;
+            apple_music::forget_web_bearer(app);
+            continue;
+        }
+        if !spotify && !apple && (300..400).contains(&reply.status) && reply.status != 304 {
             if let Some(next) = next {
                 if !matches!(reply.status, 307 | 308) || method == Method::GET || method == Method::HEAD {
                     if !matches!(reply.status, 307 | 308) {
@@ -308,7 +349,7 @@ async fn fetch(app: &AppHandle, state: &AppState, mut req: FetchRequest) -> Answ
         let headers: Vec<(String, String)> = reply
             .headers
             .iter()
-            .filter(|(n, _)| !(spotify && n.as_str() == "set-cookie"))
+            .filter(|(n, _)| !((spotify || apple) && n.as_str() == "set-cookie"))
             .filter_map(|(n, v)| Some((n.as_str().to_owned(), v.to_str().ok()?.to_owned())))
             .collect();
         let bytes = match reply.body.collect().await {
@@ -345,6 +386,9 @@ pub async fn yc_presence(state: State<'_, AppState>, track: Option<Value>) -> Re
 #[tauri::command]
 pub async fn yc_call(app: AppHandle, name: String, args: Option<Value>) -> Result<Answer, ()> {
     if let Some(answer) = logins::call(&app, &name, args.as_ref()).await {
+        return Ok(answer);
+    }
+    if let Some(answer) = apple_music::call(&app, &name, args.as_ref()).await {
         return Ok(answer);
     }
     if let Some(answer) = sc_writes::call(&app, &name, args.as_ref()).await {

@@ -1,5 +1,6 @@
 //! YouCloud Desktop's Rust host.
 pub mod app;
+pub mod apple_music;
 pub mod bridge;
 pub mod cookies;
 pub mod helper;

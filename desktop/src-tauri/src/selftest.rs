@@ -85,6 +85,37 @@ pub fn selftest_visible(app: tauri::AppHandle, label: String) -> bool {
     app.get_webview_window(&label).and_then(|w| w.is_visible().ok()).unwrap_or(false)
 }
 
+/// Deletes the cookie [name] the main window's store would send to [url]: a signed-out start.
+#[tauri::command]
+pub async fn selftest_forget_cookie(app: tauri::AppHandle, url: String, name: String) -> Result<(), String> {
+    use tauri::Manager;
+    if std::env::var_os("YOUCLOUD_SELFTEST").is_none() {
+        return Err("not a self-test".into());
+    }
+    let w = app.get_webview_window("main").ok_or("no main window")?;
+    let parsed: url::Url = url.parse().map_err(|_| "bad url")?;
+    tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
+        for c in w.cookies_for_url(parsed).map_err(|e| e.to_string())? {
+            if c.name() == name {
+                w.delete_cookie(c).map_err(|e| e.to_string())?;
+            }
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// The developer token Apple Music signs with in this self-test (apple_music::developer_token).
+#[tauri::command]
+pub fn selftest_developer_token(app: tauri::AppHandle, token: Option<String>) {
+    use tauri::Manager;
+    if std::env::var_os("YOUCLOUD_SELFTEST").is_none() {
+        return;
+    }
+    app.state::<crate::app::AppState>().apple.set_developer(token);
+}
+
 /// The fixtures' base address.
 #[tauri::command]
 pub fn selftest_fixtures(app: tauri::AppHandle) -> String {
@@ -97,6 +128,19 @@ pub fn selftest_fixtures(app: tauri::AppHandle) -> String {
 /// a sign-in that leaves the session cookie, a site whose page sends its API the token, Yandex's
 /// return with #access_token. Served on 127.0.0.1; returns the base address.
 static PASSED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// [body] if [headers] sign the request one of the two right ways (apple_music.rs), else 401.
+fn am_fixture(headers: &axum::http::HeaderMap, body: &'static str) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    let h = |n: &str| headers.get(n).and_then(|v| v.to_str().ok()).unwrap_or("");
+    let web = h("authorization") == "Bearer WEBDEV" && matches!(h("media-user-token"), "PASTED" | "LOGGEDIN");
+    let official = h("authorization") == "Bearer eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJUIn0.c2ln" && h("music-user-token") == "MUT";
+    if web || official {
+        ([(axum::http::header::CONTENT_TYPE, "application/json")], body).into_response()
+    } else {
+        (axum::http::StatusCode::UNAUTHORIZED, r#"{"errors":[{"status":"401"}]}"#).into_response()
+    }
+}
 
 pub async fn fixtures() -> std::io::Result<String> {
     use axum::{
@@ -138,6 +182,24 @@ pub async fn fixtures() -> std::io::Result<String> {
             } else {
                 (axum::http::StatusCode::FORBIDDEN, r#"{"url":"https://geo.captcha-delivery.com/captcha/?initialCid=x"}"#).into_response()
             }
+        }))
+        // Apple Music: the web player (its page sends the API its token; /login also signs in),
+        // MusicKit's sign-in (gives 'MUT' when the app handed it a developer token), and an API
+        // that answers only requests signed one of the two right ways.
+        .route("/amsite/", {
+            let b = b.clone();
+            get(move || async move { page(None, format!("<script>fetch('{b}/amapi/v1/catalog/es/charts', {{ headers: {{ Authorization: 'Bearer WEBDEV' }} }})</script>")) })
+        })
+        .route("/amsite/login", {
+            let b = b.clone();
+            get(move || async move {
+                page(Some("media-user-token=LOGGEDIN; Path=/; Max-Age=3600"), format!("<script>fetch('{b}/amapi/v1/catalog/es/charts', {{ headers: {{ Authorization: 'Bearer WEBDEV' }} }})</script>"))
+            })
+        })
+        .route("/amauth", get(move || async move { page(None, "<script>if (window.__ycAmDev) window.__ycAm = 'MUT'</script>".into()) }))
+        .route("/amapi/v1/me/storefront", get(|headers: axum::http::HeaderMap| async move { am_fixture(&headers, r#"{"data":[{"id":"es","type":"storefronts"}]}"#) }))
+        .route("/amapi/v1/me/library/songs", get(|headers: axum::http::HeaderMap| async move {
+            am_fixture(&headers, r#"{"data":[{"id":"i.abc","type":"library-songs","attributes":{"name":"Song","artistName":"Artist","albumName":"Album","durationInMillis":200000,"playParams":{"id":"i.abc","kind":"song","isLibrary":true,"catalogId":"123"}}}],"meta":{"total":1}}"#)
         }))
         .route("/flip", get(|| async {
             PASSED.store(true, std::sync::atomic::Ordering::SeqCst);

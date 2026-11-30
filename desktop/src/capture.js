@@ -1,7 +1,7 @@
 // In the app's own windows on a service's site (sign-in, renewal): notes the token that site's
 // page sends its API, where the Electron/extension builds read it off the request headers —
 // Tauri can't see the webview's requests. Rust reads window.__ycCaptured (src-tauri/src/logins.rs).
-// window.__ycCapture (set just before this) says which addresses count: { sc: [...], sp: [...] }.
+// window.__ycCapture (set just before this) says which addresses count: { sc: [...], sp: [...], am: [...] }.
 ;(() => {
   const cfg = window.__ycCapture
   if (!cfg || window.__ycCaptured) return
@@ -17,6 +17,7 @@
     name = String(name).toLowerCase()
     value = String(value)
     if (matches(cfg.sc, abs) && name === 'authorization' && /^OAuth \S+$/.test(value)) got.scAuth = value.slice(6)
+    if (matches(cfg.am || [], abs) && name === 'authorization' && /^Bearer \S+$/.test(value)) got.amAuth = value.slice(7)
     if (matches(cfg.sp, abs)) {
       if (name === 'authorization' && /^Bearer \S+$/.test(value)) got.spAuth = value.slice(7)
       else if (name === 'client-token' && value) got.spClient = value

@@ -154,6 +154,11 @@ impl Relay {
         self.upstream.send(req).await.map_err(RelayError::Unreachable)
     }
 
+    /// [req] with no check at all: only a self-test's fixtures on 127.0.0.1 (bridge.rs).
+    pub async fn forward_unchecked(&self, req: UpstreamRequest) -> Result<Reply, RelayError> {
+        self.upstream.send(req).await.map_err(RelayError::Unreachable)
+    }
+
     /// The Worker's `/x/<host>/<path>` contract. [prefix] is the path it is served under;
     /// [allowed_origins], the pages that may use it.
     pub async fn proxy(&self, req: Incoming, prefix: &str, allowed_origins: &[String]) -> Reply {

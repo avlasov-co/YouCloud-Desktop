@@ -5,6 +5,7 @@ use std::{path::PathBuf, sync::Arc};
 use tauri::{webview::PageLoadEvent, Manager, WebviewUrl, WebviewWindowBuilder};
 
 use crate::{
+    apple_music::AppleMusic,
     bridge::{self, Bridge},
     helper::Helper,
     logins::{Logins, Services},
@@ -29,6 +30,7 @@ pub struct AppState {
     pub services: Services,
     pub sc_pages: ScPages,
     pub helper: Helper,
+    pub apple: AppleMusic,
 }
 
 /// Where the webviews keep their data: YOUCLOUD_PROFILE (tests), else Tauri's default. Every
@@ -79,7 +81,9 @@ pub fn run() {
             selftest::selftest_windows,
             selftest::selftest_visible,
             selftest::selftest_fixtures,
-            selftest::selftest_close_main
+            selftest::selftest_close_main,
+            selftest::selftest_forget_cookie,
+            selftest::selftest_developer_token
         ])
         .setup(move |app| {
             let relay = Arc::new(Relay::new(Policy::load(), Arc::new(Reqwest::new()), Some(FALLBACK.into())));
@@ -87,9 +91,10 @@ pub fn run() {
             let services = if selftest.is_some() && std::env::var_os("YOUCLOUD_SELFTEST_FIXTURES").is_some() {
                 Services::fixture(&tauri::async_runtime::block_on(selftest::fixtures())?)
             } else {
-                Services::real()
+                // MusicKit's sign-in page is served by the loopback (apple_music::AUTH_PAGE).
+                Services { am_auth: format!("{}/am/auth", loopback.base).parse().ok(), ..Services::real() }
             };
-            app.manage(AppState { relay, loopback, bridge: Bridge::default(), logins: Logins::default(), services, sc_pages: ScPages::default(), helper: Helper::bundled() });
+            app.manage(AppState { relay, loopback, bridge: Bridge::default(), logins: Logins::default(), services, sc_pages: ScPages::default(), helper: Helper::bundled(), apple: AppleMusic::default() });
 
             let mut window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("YouCloud")

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-selftest-forget-cookie"
+description = "Enables the selftest_forget_cookie command without any pre-configured scope."
+commands.allow = ["selftest_forget_cookie"]
+
+[[permission]]
+identifier = "deny-selftest-forget-cookie"
+description = "Denies the selftest_forget_cookie command without any pre-configured scope."
+commands.deny = ["selftest_forget_cookie"]

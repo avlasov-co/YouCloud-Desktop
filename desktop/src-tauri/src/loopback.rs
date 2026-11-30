@@ -89,6 +89,11 @@ async fn handle(State(s): State<Arc<Server>>, req: Request) -> Response {
     let Ok(origin) = app_origin(&s, req.headers()).map(|o| o.cloned()) else {
         return refuse(StatusCode::FORBIDDEN);
     };
+    // MusicKit's sign-in page (apple_music.rs): opened in an app window, never fetched by the site.
+    if req.method() == Method::GET && req.uri().path().strip_prefix(token_dir) == Some("am/auth") {
+        let headers = [(header::CONTENT_TYPE, "text/html; charset=utf-8"), (header::CACHE_CONTROL, "no-store")];
+        return (headers, crate::apple_music::AUTH_PAGE).into_response();
+    }
     if !req.uri().path().starts_with(&s.prefix) {
         return refuse(StatusCode::NOT_FOUND);
     }

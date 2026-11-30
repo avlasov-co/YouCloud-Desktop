@@ -52,6 +52,18 @@ pub struct Services {
     /// Address prefixes whose requests carry a token worth noting: SoundCloud's API, Spotify's.
     pub capture_sc: Vec<String>,
     pub capture_sp: Vec<String>,
+    /// Apple Music (apple_music.rs): the web player, its sign-in, where its media-user-token
+    /// cookie lives, MusicKit's sign-in page (on the loopback; set once that runs), the official
+    /// API and the web player's, and the address prefix whose requests carry its token.
+    pub am_site: Url,
+    pub am_login: Url,
+    pub am_cookie: Url,
+    pub am_auth: Option<Url>,
+    pub am_official_api: String,
+    pub am_web_api: String,
+    pub capture_am: Vec<String>,
+    /// A self-test's fixtures: requests to them go out over plain HTTP on 127.0.0.1.
+    pub fixture: Option<String>,
 }
 
 fn u(s: &str) -> Url {
@@ -76,6 +88,14 @@ impl Services {
             sp_cookie: u("https://open.spotify.com/"),
             capture_sc: vec!["https://api-v2.soundcloud.com/".into()],
             capture_sp: SPOTIFY_API.iter().map(|h| format!("https://{h}/")).collect(),
+            am_site: u("https://music.apple.com/"),
+            am_login: u("https://music.apple.com/login"),
+            am_cookie: u("https://music.apple.com/"),
+            am_auth: None,
+            am_official_api: "https://api.music.apple.com".into(),
+            am_web_api: "https://amp-api.music.apple.com".into(),
+            capture_am: vec!["https://amp-api.music.apple.com/".into()],
+            fixture: None,
         }
     }
 
@@ -96,11 +116,19 @@ impl Services {
             sp_cookie: u(&format!("{base}/")),
             capture_sc: vec![format!("{base}/sc-api/")],
             capture_sp: vec![format!("{base}/sp-api/")],
+            am_site: u(&format!("{base}/amsite/")),
+            am_login: u(&format!("{base}/amsite/login")),
+            am_cookie: u(&format!("{base}/")),
+            am_auth: Some(u(&format!("{base}/amauth"))),
+            am_official_api: format!("{base}/amapi"),
+            am_web_api: format!("{base}/amapi"),
+            capture_am: vec![format!("{base}/amapi/")],
+            fixture: Some(base.to_owned()),
         }
     }
 
-    fn capture_script(&self) -> String {
-        let cfg = serde_json::json!({ "sc": self.capture_sc, "sp": self.capture_sp });
+    pub(crate) fn capture_script(&self) -> String {
+        let cfg = serde_json::json!({ "sc": self.capture_sc, "sp": self.capture_sp, "am": self.capture_am });
         format!("window.__ycCapture = {cfg};\n{CAPTURE_JS}")
     }
 }
@@ -165,10 +193,11 @@ pub struct Logins {
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Captured {
+pub(crate) struct Captured {
     sc_auth: Option<String>,
     sp_auth: Option<String>,
     sp_client: Option<String>,
+    pub(crate) am_auth: Option<String>,
 }
 
 fn spotify_answer(s: &SpotifySession) -> Value {
@@ -176,7 +205,7 @@ fn spotify_answer(s: &SpotifySession) -> Value {
 }
 
 /// A token for the page: told now, or kept for its next hello when there is no page.
-fn hand_over(app: &AppHandle, token: Token) {
+pub(crate) fn hand_over(app: &AppHandle, token: Token) {
     match app.get_webview_window("main") {
         Some(w) => {
             let _ = w.emit_to("main", "yc:token", token);
@@ -185,24 +214,27 @@ fn hand_over(app: &AppHandle, token: Token) {
     }
 }
 
-fn close(app: &AppHandle, label: &str) {
+pub(crate) fn close(app: &AppHandle, label: &str) {
     if let Some(w) = app.get_webview_window(label) {
         let _ = w.close();
     }
 }
 
-struct Spec<'a> {
-    label: &'a str,
-    url: Url,
-    visible: bool,
-    capture: Option<String>,
-    user_agent: Option<&'a str>,
-    navigation: Option<Box<dyn Fn(&Url) -> bool + Send + 'static>>,
+pub(crate) struct Spec<'a> {
+    pub label: &'a str,
+    pub url: Url,
+    pub visible: bool,
+    /// Run before the page's own scripts (capture.js, or what a sign-in page needs).
+    pub capture: Option<String>,
+    pub user_agent: Option<&'a str>,
+    pub navigation: Option<Box<dyn Fn(&Url) -> bool + Send + 'static>>,
+    /// Whether the page may open popups (MusicKit's sign-in is one).
+    pub popups: bool,
 }
 
 /// An app window on a service's site, sharing the main window's cookie store. Shown and focused
 /// if it is already open.
-fn open(app: &AppHandle, spec: Spec<'_>) -> Result<WebviewWindow, String> {
+pub(crate) fn open(app: &AppHandle, spec: Spec<'_>) -> Result<WebviewWindow, String> {
     if let Some(w) = app.get_webview_window(spec.label) {
         if spec.visible {
             let _ = w.show();
@@ -226,10 +258,13 @@ fn open(app: &AppHandle, spec: Spec<'_>) -> Result<WebviewWindow, String> {
     if let Some(nav) = spec.navigation {
         b = b.on_navigation(nav);
     }
+    if spec.popups {
+        b = b.on_new_window(|_, _| tauri::webview::NewWindowResponse::Allow);
+    }
     b.build().map_err(|e| e.to_string())
 }
 
-async fn cookie(app: &AppHandle, url: &Url, name: &str) -> Option<String> {
+pub(crate) async fn cookie(app: &AppHandle, url: &Url, name: &str) -> Option<String> {
     let jar = Jar(cookies::for_url(app, url.as_str()).await);
     jar.get(name).map(|v| percent_decode(v))
 }
@@ -239,7 +274,7 @@ fn percent_decode(v: &str) -> String {
 }
 
 /// What capture.js noted in [w] so far.
-async fn captured(w: &WebviewWindow) -> Captured {
+pub(crate) async fn captured(w: &WebviewWindow) -> Captured {
     let (tx, rx) = tokio::sync::oneshot::channel::<String>();
     let tx = Mutex::new(Some(tx));
     // On Windows a script's exception is dropped silently: it must answer either way.
@@ -259,7 +294,7 @@ async fn captured(w: &WebviewWindow) -> Captured {
 }
 
 /// Runs [step] every [every] until it says done, [label]'s window goes, or [limit] passes.
-async fn poll<F, Fut>(app: &AppHandle, label: &str, every: Duration, limit: Duration, mut step: F) -> bool
+pub(crate) async fn poll<F, Fut>(app: &AppHandle, label: &str, every: Duration, limit: Duration, mut step: F) -> bool
 where
     F: FnMut() -> Fut,
     Fut: std::future::Future<Output = bool>,
@@ -300,7 +335,7 @@ pub async fn call(app: &AppHandle, name: &str, args: Option<&Value>) -> Option<A
 
 fn sc_login(app: &AppHandle) -> Answer {
     let s = services(app);
-    if let Err(e) = open(app, Spec { label: "login-sc", url: s.sc_login.clone(), visible: true, capture: None, user_agent: None, navigation: None }) {
+    if let Err(e) = open(app, Spec { label: "login-sc", url: s.sc_login.clone(), visible: true, capture: None, user_agent: None, navigation: None, popups: false }) {
         return Answer::error(e);
     }
     let app = app.clone();
@@ -336,7 +371,7 @@ async fn sc_renew(app: &AppHandle, stale: &str) -> Option<String> {
     if let Some(now) = cookie(app, &s.sc_cookie, "oauth_token").await.filter(|t| t != stale) {
         return Some(now);
     }
-    let w = open(app, Spec { label: "renew-sc", url: s.sc_site.clone(), visible: false, capture: Some(s.capture_script()), user_agent: None, navigation: None }).ok()?;
+    let w = open(app, Spec { label: "renew-sc", url: s.sc_site.clone(), visible: false, capture: Some(s.capture_script()), user_agent: None, navigation: None, popups: false }).ok()?;
     let found: Mutex<Option<String>> = Mutex::new(None);
     poll(app, "renew-sc", Duration::from_millis(500), RENEW_TIMEOUT, || async {
         let token = match captured(&w).await.sc_auth.filter(|t| t != stale) {
@@ -367,7 +402,7 @@ fn ya_login(app: &AppHandle) -> Answer {
         // The token is all that's wanted: the page it would open never loads.
         false
     });
-    match open(app, Spec { label: "login-ya", url: s.ya_login, visible: true, capture: None, user_agent: None, navigation: Some(navigation) }) {
+    match open(app, Spec { label: "login-ya", url: s.ya_login, visible: true, capture: None, user_agent: None, navigation: Some(navigation), popups: false }) {
         Ok(_) => Answer::value(true),
         Err(e) => Answer::error(e),
     }
@@ -375,7 +410,7 @@ fn ya_login(app: &AppHandle) -> Answer {
 
 fn yt_login(app: &AppHandle) -> Answer {
     let s = services(app);
-    if let Err(e) = open(app, Spec { label: "login-yt", url: s.yt_login.clone(), visible: true, capture: None, user_agent: Some(FIREFOX_UA), navigation: None }) {
+    if let Err(e) = open(app, Spec { label: "login-yt", url: s.yt_login.clone(), visible: true, capture: None, user_agent: Some(FIREFOX_UA), navigation: None, popups: false }) {
         return Answer::error(e);
     }
     let app = app.clone();
@@ -406,7 +441,7 @@ async fn spotify_from(app: &AppHandle, w: &WebviewWindow, cookie_url: &Url) -> O
 
 fn sp_login(app: &AppHandle) -> Answer {
     let s = services(app);
-    let w = match open(app, Spec { label: "login-sp", url: s.sp_login.clone(), visible: true, capture: Some(s.capture_script()), user_agent: None, navigation: None }) {
+    let w = match open(app, Spec { label: "login-sp", url: s.sp_login.clone(), visible: true, capture: Some(s.capture_script()), user_agent: None, navigation: None, popups: false }) {
         Ok(w) => w,
         Err(e) => return Answer::error(e),
     };
@@ -443,7 +478,7 @@ async fn sp_renew(app: &AppHandle, stale: &str) -> Option<SpotifySession> {
     }
     let s = services(app);
     cookie(app, &s.sp_cookie, "sp_dc").await?;
-    let w = open(app, Spec { label: "renew-sp", url: s.sp_site.clone(), visible: false, capture: Some(s.capture_script()), user_agent: None, navigation: None }).ok()?;
+    let w = open(app, Spec { label: "renew-sp", url: s.sp_site.clone(), visible: false, capture: Some(s.capture_script()), user_agent: None, navigation: None, popups: false }).ok()?;
     let found: Mutex<Option<SpotifySession>> = Mutex::new(None);
     poll(app, "renew-sp", Duration::from_millis(500), RENEW_TIMEOUT, || async {
         let session = spotify_from(app, &w, &s.sp_cookie).await;
