@@ -1,0 +1,395 @@
+[
+  {
+    "name": "yt-song-exact",
+    "priority": "yt",
+    "connected": {
+      "yt": true,
+      "sc": false,
+      "ya": false
+    },
+    "track": {
+      "id": "sp:t:1",
+      "service": "sp",
+      "title": "Blinding Lights",
+      "artists": [
+        {
+          "id": "sp:a:1",
+          "name": "The Weeknd"
+        }
+      ],
+      "duration": 200,
+      "sp": {
+        "id": "1",
+        "uri": "spotify:track:1"
+      }
+    },
+    "search": {
+      "ytSongs": [
+        {
+          "videoId": "cover1",
+          "title": "Blinding Lights (Cover)",
+          "artists": "Some Singer",
+          "duration": 198,
+          "views": 1000
+        },
+        {
+          "videoId": "orig1",
+          "title": "Blinding Lights",
+          "artists": "The Weeknd",
+          "duration": 200,
+          "views": 900000000
+        }
+      ],
+      "ytVideos": [
+        {
+          "videoId": "video1",
+          "title": "The Weeknd - Blinding Lights (Official Video)",
+          "artists": "The Weeknd",
+          "duration": 263,
+          "views": 1000000000
+        }
+      ]
+    }
+  },
+  {
+    "name": "remix-vs-original",
+    "priority": "yt",
+    "connected": {
+      "yt": true,
+      "sc": false,
+      "ya": false
+    },
+    "track": {
+      "id": "sp:t:2",
+      "service": "sp",
+      "title": "Levitating",
+      "artists": [
+        {
+          "id": "sp:a:2",
+          "name": "Dua Lipa"
+        }
+      ],
+      "duration": 203,
+      "sp": {
+        "id": "2",
+        "uri": "spotify:track:2"
+      }
+    },
+    "search": {
+      "ytSongs": [
+        {
+          "videoId": "remix2",
+          "title": "Levitating (feat. DaBaby)",
+          "artists": "Dua Lipa, DaBaby",
+          "duration": 203,
+          "views": 500000000
+        },
+        {
+          "videoId": "orig2",
+          "title": "Levitating",
+          "artists": "Dua Lipa",
+          "duration": 203,
+          "views": 400000000
+        }
+      ],
+      "ytVideos": [],
+      "ytWeb": [
+        {
+          "videoId": "web2",
+          "title": "Dua Lipa - Levitating",
+          "artists": "Dua Lipa",
+          "duration": 210,
+          "views": 100
+        }
+      ]
+    }
+  },
+  {
+    "name": "strict-before-loose",
+    "priority": "yt",
+    "connected": {
+      "yt": true,
+      "sc": true,
+      "ya": false
+    },
+    "track": {
+      "id": "sp:t:7",
+      "service": "sp",
+      "title": "Midnight City",
+      "artists": [
+        {
+          "id": "sp:a:7",
+          "name": "M83"
+        }
+      ],
+      "duration": 244,
+      "sp": {
+        "id": "7",
+        "uri": "spotify:track:7"
+      }
+    },
+    "search": {
+      "ytSongs": [
+        {
+          "videoId": "exact7",
+          "title": "Midnight City",
+          "artists": "M83",
+          "duration": 244,
+          "views": 1000
+        }
+      ],
+      "ytVideos": [
+        {
+          "videoId": "long7",
+          "title": "Midnight City",
+          "artists": "M83",
+          "duration": 290,
+          "views": 90000000
+        }
+      ],
+      "sc": [
+        {
+          "id": 71,
+          "title": "Midnight City",
+          "user": {
+            "username": "m83"
+          },
+          "duration": 244000,
+          "streamable": true,
+          "policy": "ALLOW",
+          "media": {
+            "transcodings": [
+              {
+                "format": {
+                  "protocol": "hls"
+                },
+                "snipped": false
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "sc-priority-connected",
+    "priority": "sc",
+    "connected": {
+      "yt": true,
+      "sc": true,
+      "ya": false
+    },
+    "track": {
+      "id": "sp:t:3",
+      "service": "sp",
+      "title": "Jeff the Killer",
+      "artists": [
+        {
+          "id": "sp:a:3",
+          "name": "unki"
+        },
+        {
+          "id": "sp:a:4",
+          "name": "sly sheen"
+        }
+      ],
+      "duration": 103,
+      "sp": {
+        "id": "3",
+        "uri": "spotify:track:3"
+      }
+    },
+    "search": {
+      "sc": [
+        {
+          "id": 31,
+          "title": "Jeff the Killer",
+          "user": {
+            "username": "unki"
+          },
+          "duration": 103000,
+          "full_duration": 103000,
+          "streamable": true,
+          "policy": "ALLOW",
+          "media": {
+            "transcodings": [
+              {
+                "format": {
+                  "protocol": "hls"
+                },
+                "snipped": false
+              }
+            ]
+          }
+        },
+        {
+          "id": 32,
+          "title": "Jeff the Killer (sped up)",
+          "user": {
+            "username": "edits"
+          },
+          "duration": 80000,
+          "streamable": true,
+          "policy": "ALLOW",
+          "media": {
+            "transcodings": [
+              {
+                "format": {
+                  "protocol": "hls"
+                },
+                "snipped": false
+              }
+            ]
+          }
+        }
+      ],
+      "ytSongs": [
+        {
+          "videoId": "yt3",
+          "title": "Jeff the Killer",
+          "artists": "unki, sly sheen",
+          "duration": 103,
+          "views": 5000
+        }
+      ]
+    }
+  },
+  {
+    "name": "sc-priority-not-connected",
+    "priority": "sc",
+    "connected": {
+      "yt": true,
+      "sc": false,
+      "ya": false
+    },
+    "track": {
+      "id": "sp:t:3",
+      "service": "sp",
+      "title": "Jeff the Killer",
+      "artists": [
+        {
+          "id": "sp:a:3",
+          "name": "unki"
+        },
+        {
+          "id": "sp:a:4",
+          "name": "sly sheen"
+        }
+      ],
+      "duration": 103,
+      "sp": {
+        "id": "3",
+        "uri": "spotify:track:3"
+      }
+    },
+    "search": {
+      "sc": [
+        {
+          "id": 31,
+          "title": "Jeff the Killer",
+          "user": {
+            "username": "unki"
+          },
+          "duration": 103000,
+          "streamable": true,
+          "policy": "ALLOW",
+          "media": {
+            "transcodings": []
+          }
+        }
+      ],
+      "ytSongs": [
+        {
+          "videoId": "yt3",
+          "title": "Jeff the Killer",
+          "artists": "unki, sly sheen",
+          "duration": 103,
+          "views": 5000
+        }
+      ]
+    }
+  },
+  {
+    "name": "only-yandex",
+    "priority": "yt",
+    "connected": {
+      "yt": false,
+      "sc": false,
+      "ya": true
+    },
+    "track": {
+      "id": "sp:t:5",
+      "service": "sp",
+      "title": "Кукла колдуна",
+      "artists": [
+        {
+          "id": "sp:a:5",
+          "name": "Король и Шут"
+        }
+      ],
+      "duration": 205,
+      "sp": {
+        "id": "5",
+        "uri": "spotify:track:5"
+      }
+    },
+    "search": {
+      "yaIds": [
+        "ya:t:51",
+        "ya:t:52"
+      ],
+      "yaTracks": {
+        "ya:t:51": {
+          "id": "ya:t:51",
+          "service": "ya",
+          "title": "Кукла колдуна",
+          "artists": [
+            {
+              "id": "ya:a:1",
+              "name": "Король и Шут"
+            }
+          ],
+          "duration": 205
+        },
+        "ya:t:52": {
+          "id": "ya:t:52",
+          "service": "ya",
+          "title": "Кукла колдуна (Live)",
+          "artists": [
+            {
+              "id": "ya:a:1",
+              "name": "Король и Шут"
+            }
+          ],
+          "duration": 260
+        }
+      }
+    }
+  },
+  {
+    "name": "nothing-connected",
+    "priority": "yt",
+    "connected": {
+      "yt": false,
+      "sc": false,
+      "ya": false
+    },
+    "track": {
+      "id": "sp:t:6",
+      "service": "sp",
+      "title": "Song",
+      "artists": [
+        {
+          "id": "sp:a:6",
+          "name": "Artist"
+        }
+      ],
+      "duration": 180,
+      "sp": {
+        "id": "6",
+        "uri": "spotify:track:6"
+      }
+    },
+    "search": {}
+  }
+]

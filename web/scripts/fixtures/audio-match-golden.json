@@ -1,0 +1,63 @@
+{
+  "yt-song-exact": {
+    "order": [
+      "yt:orig1",
+      "yt:cover1",
+      "yt:video1"
+    ],
+    "lastError": "fail yt:video1",
+    "chosen": "yt:orig1",
+    "chosenError": null
+  },
+  "remix-vs-original": {
+    "order": [
+      "yt:remix2",
+      "yt:orig2",
+      "yt:web2"
+    ],
+    "lastError": "fail yt:web2",
+    "chosen": "yt:remix2",
+    "chosenError": null
+  },
+  "strict-before-loose": {
+    "order": [
+      "yt:exact7",
+      "yt:long7",
+      "sc:71"
+    ],
+    "lastError": "fail sc:71",
+    "chosen": "yt:exact7",
+    "chosenError": null
+  },
+  "sc-priority-connected": {
+    "order": [
+      "sc:31",
+      "yt:yt3"
+    ],
+    "lastError": "fail yt:yt3",
+    "chosen": "sc:31",
+    "chosenError": null
+  },
+  "sc-priority-not-connected": {
+    "order": [
+      "yt:yt3"
+    ],
+    "lastError": "fail yt:yt3",
+    "chosen": "yt:yt3",
+    "chosenError": null
+  },
+  "only-yandex": {
+    "order": [
+      "ya:t:51"
+    ],
+    "lastError": "fail ya:t:51",
+    "chosen": "ya:t:51",
+    "chosenError": null
+  },
+  "nothing-connected": {
+    "order": [],
+    "lastError": "Подключи YouTube Music, SoundCloud или Яндекс Музыку в Настройках, чтобы слушать треки Spotify",
+    "chosen": null,
+    "chosenError": "Подключи YouTube Music, SoundCloud или Яндекс Музыку в Настройках, чтобы слушать треки Spotify"
+  }
+}
