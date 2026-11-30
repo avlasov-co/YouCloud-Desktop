@@ -7,7 +7,6 @@
   import { invalidateServiceHomeCache } from '../lib/homeCache'
   import { reason, toast } from '../lib/toast.svelte'
   import Icon from './Icon.svelte'
-  import ServiceGlyph from './ServiceGlyph.svelte'
 
   let folders = $state<string[]>([])
   let suggested = $state<string | null>(null)
@@ -44,14 +43,7 @@
   const rescan = () => change(() => extensionCall('lo-scan', 120_000))
 </script>
 
-<section class="card glass rise local-folders">
-  <div class="head">
-    <span class="glyph"><ServiceGlyph service="lo" size={26} /></span>
-    <div>
-      <h2 class="headline title">{tr('Мои файлы')}</h2>
-      <p class="muted">{tr('Музыка из папок на этом компьютере играет здесь же, как треки сервисов.')}</p>
-    </div>
-  </div>
+<div class="folders">
   {#each folders as f (f)}
     <div class="folder">
       <Icon name="folder" size={20} />
@@ -76,27 +68,9 @@
     <button class="btn tonal small" disabled={!typed.trim() || busy} onclick={() => add(typed.trim())}>{tr('Добавить')}</button>
   </div>
   {#if error}<p class="err">{error}</p>{:else if count !== null}<p class="muted">{tr('Найдено файлов: %s', String(count))}</p>{/if}
-</section>
+</div>
 
 <style>
-  .head {
-    display: flex;
-    gap: 14px;
-    align-items: flex-start;
-    margin-bottom: 10px;
-  }
-  .glyph {
-    display: grid;
-    place-items: center;
-    width: 48px;
-    height: 48px;
-    border-radius: 50%;
-    background: var(--surface-container-high, rgba(127, 127, 127, 0.15));
-    flex: none;
-  }
-  .head p {
-    margin: 4px 0 0;
-  }
   .folder {
     display: flex;
     align-items: center;

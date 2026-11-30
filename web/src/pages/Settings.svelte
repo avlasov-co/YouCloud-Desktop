@@ -244,7 +244,11 @@
   </section>
 
   {#if shown.services.some((x) => x.id === 'lo')}
-    <LocalFolders />
+    <section class="card glass rise local-folders">
+      <h2 class="headline title">{tr('Мои файлы')}</h2>
+      <p class="muted lead">{tr('Музыка из папок на этом компьютере играет здесь же, как треки сервисов.')}</p>
+      <LocalFolders />
+    </section>
   {/if}
 
   <section class="card glass rise">
