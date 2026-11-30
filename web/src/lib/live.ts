@@ -120,7 +120,12 @@ async function fetchRawSet(id: string, cat: CatalogContext = defaultCatalog): Pr
   return cat.set(id)
 }
 
+/** The listener's own files aren't kept in the page cache: their covers are on the app's loopback,
+ *  a new address every launch, and their folders change under them. */
+const uncached = (id: string) => serviceOf(id) === 'lo'
+
 export async function loadSet(id: string, cat: CatalogContext = defaultCatalog, opts?: { force?: boolean }): Promise<TrackSet> {
+  if (uncached(id)) return fetchRawSet(id, cat)
   if (cat === defaultCatalog && !opts?.force) {
     const cached = getCachedSet(id, cat)
     if (cached) {
@@ -143,6 +148,7 @@ async function fetchRawArtist(id: string): Promise<ArtistPage> {
 }
 
 export async function loadArtist(id: string, opts?: { force?: boolean }): Promise<ArtistPage> {
+  if (uncached(id)) return fetchRawArtist(id)
   if (!opts?.force) {
     const cached = getCachedArtist(id, defaultCatalog)
     if (cached) {

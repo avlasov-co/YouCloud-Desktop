@@ -68,4 +68,12 @@ assert.equal(calls, before, 'the index is asked once until it changes')
 local.invalidate()
 await local.library()
 assert.equal(calls, before + 1, 'and again after a change')
-console.log('Local music: catalog, albums, artists, search, stream, home, cache passed')
+// The page cache keeps opened albums for days in localStorage: never the listener's own files,
+// whose covers live on the app's loopback (a new address every launch) and whose folders change.
+const touched = []
+const pageCache = new Proxy({}, { get: (_t, k) => (...args) => (touched.push(String(k)), k === 'getCachedSet' || k === 'getCachedArtist' ? { set: catalog.set(lp.id), stale: false, artist: {} } : undefined) })
+const live = load('../src/lib/live.ts', { './i18n.svelte': i18n, './catalog': catalog, './pageCache': pageCache, './services/local': local, './accounts.svelte': { accounts: {} } })
+await live.loadSet(lp.id)
+await live.loadArtist('lo:a:Band').catch(() => {})
+assert.deepEqual(touched.filter((k) => /Cached/.test(k)), [], 'local sets and artists bypass the page cache')
+console.log('Local music: catalog, albums, artists, search, stream, home, cache, no page cache passed')
