@@ -29,6 +29,7 @@ class HttpError extends Error {
 }
 let asked = []
 let refuse = null
+let hold = null
 const extension = {
   appleMusicSupported: () => true,
   extensionFetch: async (url, init = {}) => {
@@ -36,6 +37,7 @@ const extension = {
     assert.equal(u.origin, 'https://api.music.apple.com', 'only ever asks api.music.apple.com')
     const path = u.pathname + u.search
     asked.push({ path, user: init.headers?.['music-user-token'] })
+    if (hold) return hold(path)
     if (refuse && path.startsWith(refuse)) return new Response('{"errors":[]}', { status: 401 })
     const body = fixtures[path]
     return body ? new Response(JSON.stringify(body), { status: 200 }) : new Response('{"errors":[{"status":"404"}]}', { status: 404 })
@@ -84,6 +86,31 @@ const lib = await am.library()
 assert.deepEqual(asked.map((a) => a.path).filter((p) => p.startsWith('/v1/me/library/songs')), ['/v1/me/library/songs?limit=100&offset=0&include=catalog', '/v1/me/library/songs?limit=100&offset=100&include=catalog'], 'a page at a time, by offset, to the total')
 assert.deepEqual([...lib.likedIds], ['am:lt:i.lib1', 'am:t:111', 'am:lt:i.lib3'])
 
+// The hub asks for collection metadata. Tracks and further pages wait for user action.
+fixtures['/v1/me/library/playlists?limit=100'] = {
+  data: [{ id: 'p.saved', type: 'library-playlists', attributes: { name: 'Saved playlist' } }],
+}
+fixtures['/v1/me/library/albums?limit=100'] = {
+  data: [{ id: 'l.first', type: 'library-albums', attributes: { name: 'First saved album' } }],
+  next: '/v1/me/library/albums?offset=100',
+}
+fixtures['/v1/me/library/albums?limit=100&offset=100'] = {
+  data: [{ id: 'l.second', type: 'library-albums', attributes: { name: 'Second saved album' } }],
+}
+asked = []
+const hubCatalog = catalog.createCatalog()
+const firstLibraryPage = await am.libraryPage(hubCatalog)
+assert.equal(firstLibraryPage.songs, 'am:library')
+assert.equal(hubCatalog.set('am:library').loaded, undefined)
+assert.ok(firstLibraryPage.collections.includes('am:lal:l.first'))
+assert.ok(firstLibraryPage.collections.some((id) => id.startsWith('am:lp:')))
+assert.ok(asked.every(({ path }) => !path.includes('/songs') && !path.includes('offset=')))
+asked = []
+const nextLibraryPage = await firstLibraryPage.next(hubCatalog)
+assert.deepEqual([...nextLibraryPage.collections], ['am:lal:l.second'])
+assert.deepEqual(asked.map(({ path }) => path), ['/v1/me/library/albums?limit=100&offset=100'])
+assert.equal(nextLibraryPage.next, undefined)
+
 // library-only song matches without isrc
 const upload = catalog.track('am:lt:i.lib1')
 assert.equal(upload.am.catalog, false)
@@ -114,6 +141,18 @@ assert.deepEqual(asked.map((a) => a.path).sort(), ['/v1/me/recent/played?limit=1
 assert.equal(sections[0].title, 'Made for You')
 assert.deepEqual([...sections[0].sets], ['am:p:pl.pm1', 'am:al:100'])
 assert.deepEqual([...sections[1].sets], ['am:lp:p.lib9', 'am:al:101'])
+
+// Desktop web sign-ins reuse one native token handle. A late refusal from a previous
+// listener must not sign out the new listener.
+let release
+hold = () => new Promise((resolve) => { release = resolve })
+signIn()
+const previousCheck = am.account()
+hold = null
+signIn()
+release(new Response('{"errors":[]}', { status: 401 }))
+await assert.rejects(previousCheck, /Аккаунт изменился/)
+assert.equal(accounts.accounts.am?.token, 'desktop-am-web')
 
 // expired user token signs out
 refuse = '/v1/me/'

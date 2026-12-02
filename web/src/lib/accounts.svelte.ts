@@ -56,6 +56,7 @@ export const accounts = $state({
   ya: load<YaAccount>('ya'),
   sp: load<SpAccount>('sp'),
   am: load<AmAccount>('am'),
+  amSession: 0,
   /** Whether this browser is signed in on YouTube: the extension signs YouTube's requests with it. */
   yt: false,
   /** The YouTube account those requests come back as — proof the session took. */
@@ -82,7 +83,11 @@ export function setSpotify(account: SpAccount | null) {
   save('sp', account)
 }
 
-export function setAppleMusic(account: AmAccount | null) {
+/** A new connection can reuse the same native handle; storefront updates belong to the current session. */
+export function setAppleMusic(account: AmAccount | null, expectedSession?: number): boolean {
+  if (expectedSession !== undefined && accounts.amSession !== expectedSession) return false
+  if (expectedSession === undefined || !account) accounts.amSession++
   accounts.am = account
   save('am', account)
+  return true
 }

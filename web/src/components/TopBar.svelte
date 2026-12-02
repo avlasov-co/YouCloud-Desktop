@@ -55,6 +55,9 @@
   })
 
   const home = $derived(app.route.name === 'home')
+  const libraryRoute = $derived(shown.desktop ? 'library' : 'liked')
+  const libraryIcon = $derived(shown.desktop ? 'library_music' : 'favorite')
+  const libraryLabel = $derived(tr(shown.desktop ? 'Медиатека' : 'Любимое'))
 
   function back() {
     if (history.length > 1) history.back()
@@ -147,8 +150,8 @@
   </div>
 
   <div class="end">
-    <button class="icon-btn glass-strong" class:active={app.route.name === 'liked'} onclick={() => go('liked')} aria-label={tr('Любимое')} title={tr('Любимое')}>
-      <Icon name="favorite" fill={app.route.name === 'liked'} size={22} />
+    <button class="icon-btn glass-strong" class:active={app.route.name === libraryRoute} onclick={() => go(libraryRoute)} aria-label={libraryLabel} title={libraryLabel}>
+      <Icon name={libraryIcon} fill={app.route.name === libraryRoute} size={22} />
     </button>
     <div class="me-wrap">
       <button class="me" class:open={menu} bind:this={profileButton} onclick={toggleMenu} aria-haspopup="menu" aria-expanded={menu} title={tr('Профиль и настройки')}>
@@ -170,7 +173,7 @@
               <span class="who-text"><b>{tr('Гость')}</b><small class="muted">{tr('Войди, чтобы видеть друзей')}</small></span>
             {/if}
           </div>
-          <button class="item" role="menuitem" onclick={() => place('liked')}><Icon name="favorite" size={22} />{tr('Любимое')}</button>
+          <button class="item" role="menuitem" onclick={() => place(libraryRoute)}><Icon name={libraryIcon} size={22} />{libraryLabel}</button>
           <button class="item" role="menuitem" onclick={() => place('friends')}><Icon name="group" size={22} />{tr('Друзья')}</button>
           <button class="item" role="menuitem" onclick={() => place('settings')}><Icon name="settings" size={22} />{tr('Настройки')}</button>
         </div>

@@ -4,7 +4,7 @@
 // duration through YouTube Music first, with SoundCloud (and Yandex when signed in) as fallbacks.
 
 import { i18n, tr } from '../i18n.svelte'
-import { accounts, setSpotify, spClientToken, spToken } from '../accounts.svelte'
+import { accounts, setSpotify, spClientToken, spToken, type SpAccount } from '../accounts.svelte'
 import {
   artists as catalogArtists,
   colorFor,
@@ -22,7 +22,7 @@ import {
   type TrackSet,
 } from '../catalog'
 import { desktopHost, extension, extensionCall, spotifySupported } from '../extension'
-import type { ArtistPage, LibraryOptions, ResultPage, SearchResult, SearchSection, Section, Stream } from '../live'
+import type { ArtistPage, LibraryOptions, LibraryPage, ResultPage, SearchResult, SearchSection, Section, Stream } from '../live'
 import { at, getJson, getText, HttpError, postJson } from '../net'
 import { toast } from '../toast.svelte'
 import * as soundcloud from './soundcloud'
@@ -92,8 +92,7 @@ let bundleCache: BundleState | null = null
 let bundleLoading: Promise<BundleState> | null = null
 let anonSession: AuthSession | null = null
 let anonLoading: Promise<AuthSession> | null = null
-let userRenewing: Promise<AuthSession | null> | null = null
-let userRenewFailedAt = 0
+const userRenewals = new WeakMap<SpAccount, { pending?: Promise<SpAccount | null>; failedAt?: number }>()
 
 function storedBundle(): BundleState | null {
   try {
@@ -305,53 +304,57 @@ async function getAnonymousSession(fresh = false): Promise<AuthSession> {
   return anonLoading
 }
 
-async function renewUserSession(stale: string): Promise<AuthSession | null> {
-  if (Date.now() - userRenewFailedAt < 60_000) return null
-  userRenewing ??= (async (): Promise<AuthSession | null> => {
-    const manualDc = accounts.sp?.spDc
-    if (manualDc) {
-      const s = await mintSessionFromCookie(manualDc)
-      if (s.isAnonymous) return null
-      if (accounts.sp) {
-        setSpotify?.({ ...accounts.sp, token: s.token, clientToken: s.clientToken, expiresAt: s.expiresAt })
-      }
-      return s
-    }
-    if (!(await extension()) || !spotifySupported()) return null
-    const bundle = await getBundle().catch(() => null)
-    const apiTokenUrl = bundle ? `${SITE}api/token?${await buildTokenParams(bundle)}` : ''
-    const clientDataJson = bundle ? JSON.stringify(clientTokenBody(bundle.buildVersion, '')) : ''
-    const renewed = await extensionCall<{ token: string; clientToken: string; expiresAt: number } | null>(
-      'sp-renew',
-      35_000,
-      { stale, apiTokenUrl, clientDataJson },
-    ).catch(() => null)
-    if (!renewed?.token || !renewed?.clientToken) return null
-    if (accounts.sp) {
-      setSpotify?.({ ...accounts.sp, token: renewed.token, clientToken: renewed.clientToken, expiresAt: renewed.expiresAt })
-    }
-    return renewed
-  })()
-    .catch(() => null)
-    .then((s) => {
-      if (!s) userRenewFailedAt = Date.now()
-      return s
-    })
-    .finally(() => (userRenewing = null))
-  return userRenewing
+async function fetchUserRenewal(previous: SpAccount): Promise<AuthSession | null> {
+  if (previous.spDc) {
+    const result = await mintSessionFromCookie(previous.spDc)
+    return result.isAnonymous ? null : result
+  }
+  if (!(await extension()) || !spotifySupported()) return null
+  const bundle = await getBundle().catch(() => null)
+  const apiTokenUrl = bundle ? `${SITE}api/token?${await buildTokenParams(bundle)}` : ''
+  const clientDataJson = bundle ? JSON.stringify(clientTokenBody(bundle.buildVersion, '')) : ''
+  if (accounts.sp !== previous) return null
+  return extensionCall<AuthSession | null>('sp-renew', 35_000, { stale: previous.token, apiTokenUrl, clientDataJson })
 }
 
-async function activeAuth(): Promise<{ session: AuthSession; signedIn: boolean }> {
+async function renewUserSession(previous: SpAccount): Promise<SpAccount | null> {
+  const current = accounts.sp
+  if (current !== previous) {
+    return current?.id === previous.id && current.token !== previous.token && current.expiresAt > Date.now() ? current : null
+  }
+  const renewal = userRenewals.get(previous) ?? {}
+  if (renewal.pending) return renewal.pending
+  if (renewal.failedAt && Date.now() - renewal.failedAt < 60_000) return null
+  userRenewals.set(previous, renewal)
+  renewal.pending = fetchUserRenewal(previous)
+    .then(async (session) => {
+      if (accounts.sp !== previous || !session?.token || !session.clientToken) return null
+      const profile = await account(session)
+      if (accounts.sp !== previous || profile.id !== previous.id) return null
+      const { token, clientToken, expiresAt } = session
+      setSpotify({ ...previous, token, clientToken, expiresAt })
+      return accounts.sp
+    })
+    .catch(() => null)
+    .then((updated) => {
+      if (!updated) renewal.failedAt = Date.now()
+      return updated
+    })
+    .finally(() => { renewal.pending = undefined })
+  return renewal.pending
+}
+
+async function activeAuth(): Promise<{ session: AuthSession; account: SpAccount | null }> {
   const acc = accounts.sp
   if (acc) {
     if (acc.token && acc.clientToken && acc.expiresAt - Date.now() > 60_000) {
-      return { session: { token: acc.token, clientToken: acc.clientToken, expiresAt: acc.expiresAt }, signedIn: true }
+      return { session: acc, account: acc }
     }
-    const renewed = await renewUserSession(acc.token)
-    if (renewed) return { session: renewed, signedIn: true }
+    const renewed = await renewUserSession(acc)
+    if (renewed && accounts.sp === renewed) return { session: renewed, account: renewed }
     throw new Error(tr('Сессия Spotify истекла: войди заново в Настройках'))
   }
-  return { session: await getAnonymousSession(), signedIn: false }
+  return { session: await getAnonymousSession(), account: null }
 }
 
 function authHeaders(session: AuthSession): Record<string, string> {
@@ -382,7 +385,7 @@ async function pathfinder<T = any>(operationName: string, variables: Record<stri
   }
 
   let bundle = await getBundle()
-  const auth = explicit ? { session: explicit, signedIn: true } : await activeAuth()
+  const auth = explicit ? { session: explicit, account: null } : await activeAuth()
   try {
     return await run(bundle, auth.session)
   } catch (e) {
@@ -392,9 +395,9 @@ async function pathfinder<T = any>(operationName: string, variables: Record<stri
       return run(bundle, auth.session)
     }
     if (!explicit && e instanceof HttpError && (e.status === 401 || e.status === 403)) {
-      if (auth.signedIn) {
-        const renewed = await renewUserSession(auth.session.token)
-        if (!renewed) throw new Error(tr('Сессия Spotify истекла: войди заново в Настройках'))
+      if (auth.account) {
+        const renewed = await renewUserSession(auth.account)
+        if (!renewed || accounts.sp !== renewed) throw new Error(tr('Сессия Spotify истекла: войди заново в Настройках'))
         return run(bundle, renewed)
       }
       const freshAnon = await getAnonymousSession(true)
@@ -405,15 +408,15 @@ async function pathfinder<T = any>(operationName: string, variables: Record<stri
 }
 
 async function spclientGet<T = any>(path: string): Promise<T> {
-  const { session, signedIn } = await activeAuth()
+  const auth = await activeAuth()
   const url = `${SPCLIENT}${path}`
   try {
-    return await getJson<T>(url, { headers: authHeaders(session) })
+    return await getJson<T>(url, { headers: authHeaders(auth.session) })
   } catch (e) {
     if (e instanceof HttpError && (e.status === 401 || e.status === 403)) {
-      if (signedIn) {
-        const renewed = await renewUserSession(session.token)
-        if (!renewed) throw new Error(tr('Сессия Spotify истекла: войди заново в Настройках'))
+      if (auth.account) {
+        const renewed = await renewUserSession(auth.account)
+        if (!renewed || accounts.sp !== renewed) throw new Error(tr('Сессия Spotify истекла: войди заново в Настройках'))
         return getJson<T>(url, { headers: authHeaders(renewed) })
       }
       const fresh = await getAnonymousSession(true)
@@ -632,18 +635,13 @@ async function fetchLikedTracksPage(offset: number, limit: number, cat: CatalogC
   return { ids, total: page?.totalCount ?? ids.length }
 }
 
+function savedSongs(): TrackSet {
+  return { id: 'sp:likes', kind: 'liked', service: 'sp', title: tr('Любимое'), subtitle: 'Spotify', color: '#1db954', tracks: [], cover: null }
+}
+
 export async function loadSet(id: string, cat: CatalogContext = fallbackCatalog): Promise<TrackSet> {
   if (id === 'sp:likes') {
-    cat.putSet({
-      id,
-      kind: 'liked',
-      service: 'sp',
-      title: tr('Любимое'),
-      subtitle: 'Spotify',
-      color: '#1db954',
-      tracks: [],
-      cover: null,
-    })
+    cat.putSet(savedSongs())
     const ids: string[] = []
     const first = await fetchLikedTracksPage(0, 100, cat)
     ids.push(...first.ids)
@@ -890,40 +888,63 @@ export async function checkSession(): Promise<void> {
   if (spToken() && spClientToken()) await account()
 }
 
+async function collectionPage(cat: CatalogContext, offset: number): Promise<LibraryPage> {
+  const limit = 80
+  const data = await pathfinder<{
+    me?: { libraryV3?: { items?: any[]; totalCount?: number } }
+  }>('libraryV3', {
+    filters: [],
+    order: null,
+    textFilter: '',
+    features: ['LIKED_SONGS', 'YOUR_EPISODES_V2'],
+    limit,
+    offset,
+    flatten: true,
+    folderUri: null,
+    includeFoldersWhenFlattening: true,
+  })
+  const library = data?.me?.libraryV3
+  const items = library?.items ?? []
+  const collections = new Set<string>()
+  const artists = new Set<string>()
+  for (const entry of items) {
+    const item = entry?.item
+    const typename = item?.__typename
+    const inner = item?.data
+    if (!inner || inner.__typename === 'NotFound') continue
+    if (typename === 'PlaylistResponseWrapper' || inner.__typename === 'Playlist') {
+      const id = putSpPlaylist(item, cat)
+      if (id !== 'sp:pl:') collections.add(id)
+    } else if (typename === 'AlbumResponseWrapper' || inner.__typename === 'Album') {
+      const id = putSpAlbum(item, cat)
+      if (id !== 'sp:al:') collections.add(id)
+    } else if (typename === 'ArtistResponseWrapper' || inner.__typename === 'Artist') {
+      const id = putSpArtist(item, cat)
+      if (id !== 'sp:a:') artists.add(id)
+    }
+  }
+  const nextOffset = offset + items.length
+  const more = items.length > 0 && (library?.totalCount === undefined ? items.length === limit : nextOffset < library.totalCount)
+  return {
+    songs: null,
+    collections: [...collections],
+    artists: [...artists],
+    next: more ? (target) => collectionPage(target, nextOffset) : undefined,
+  }
+}
+
+export async function libraryPage(cat: CatalogContext): Promise<LibraryPage> {
+  return { ...await collectionPage(cat, 0), songs: cat.putSet(savedSongs()) }
+}
+
 export async function library(cat: CatalogContext = fallbackCatalog, opts: LibraryOptions = {}) {
   const likes = await loadSet('sp:likes', cat)
   let playlists: string[] = []
-  let artistsList: string[] = []
+  let artists: string[] = []
   try {
-    const data = await pathfinder<{
-      me?: { libraryV3?: { items?: any[] } }
-    }>('libraryV3', {
-      filters: [],
-      order: null,
-      textFilter: '',
-      features: ['LIKED_SONGS', 'YOUR_EPISODES_V2'],
-      limit: 80,
-      offset: 0,
-      flatten: true,
-      folderUri: null,
-      includeFoldersWhenFlattening: true,
-    })
-    for (const entry of data?.me?.libraryV3?.items ?? []) {
-      const item = entry?.item
-      const typename = item?.__typename
-      const inner = item?.data
-      if (!inner || inner.__typename === 'NotFound') continue
-      if (typename === 'PlaylistResponseWrapper' || inner.__typename === 'Playlist') {
-        const pid = putSpPlaylist(item, cat)
-        if (pid !== 'sp:pl:') playlists.push(pid)
-      } else if (typename === 'AlbumResponseWrapper' || inner.__typename === 'Album') {
-        const aid = putSpAlbum(item, cat)
-        if (aid !== 'sp:al:') playlists.push(aid)
-      } else if (typename === 'ArtistResponseWrapper' || inner.__typename === 'Artist') {
-        const artId = putSpArtist(item, cat)
-        if (artId !== 'sp:a:') artistsList.push(artId)
-      }
-    }
+    const page = await collectionPage(cat, 0)
+    playlists = page.collections
+    artists = page.artists
   } catch (e) {
     if (opts.strict) throw e
     opts.onPartial?.()
@@ -931,8 +952,8 @@ export async function library(cat: CatalogContext = fallbackCatalog, opts: Libra
   return {
     liked: likes.id,
     likedIds: likes.tracks,
-    playlists: [...new Set(playlists)],
-    artists: [...new Set(artistsList)],
+    playlists,
+    artists,
   }
 }
 

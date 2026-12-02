@@ -28,7 +28,7 @@ import { reason, toast } from './toast.svelte'
 
 export type { SpotifyAudioPriority }
 
-export type RouteName = 'home' | 'search' | 'liked' | 'friends' | 'settings' | 'set' | 'artist'
+export type RouteName = 'home' | 'search' | 'liked' | 'library' | 'friends' | 'settings' | 'set' | 'artist'
 export type Route = { name: RouteName; id?: string }
 export type Panel = 'friends' | 'queue' | 'lyrics'
 export type ThemeMode = 'system' | 'light' | 'dark'
@@ -36,7 +36,7 @@ export type ThemeMode = 'system' | 'light' | 'dark'
 function parseHash(): Route {
   const [name, id] = location.hash.replace(/^#\/?/, '').split('/')
   // «Моя музыка» lives on the service's page now («Любимое»); old links land there.
-  const known: RouteName[] = ['home', 'search', 'liked', 'friends', 'settings', 'set', 'artist']
+  const known: RouteName[] = ['home', 'search', 'liked', 'library', 'friends', 'settings', 'set', 'artist']
   return known.includes(name as RouteName) ? { name: name as RouteName, id: id ? decodeURIComponent(id) : undefined } : { name: 'home' }
 }
 

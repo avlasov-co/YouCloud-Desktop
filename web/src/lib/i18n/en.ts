@@ -4,6 +4,13 @@
 export const EN: Record<string, string> = {
   'Аккаунт изменился: повтори действие': 'The account changed: try again',
   'Медиатека': 'Library',
+  'Источник медиатеки': 'Library source',
+  'Сохранённое': 'Saved',
+  'Обзор': 'Discover',
+  'Песни': 'Songs',
+  'Исполнители': 'Artists',
+  'Пока нет рекомендаций': 'No recommendations yet',
+  'Войди, чтобы открыть свою медиатеку и рекомендации.': 'Sign in to see your music library and recommendations.',
   'Трансляции в «Любимом»': 'Live streams in favorites',
   'Показывать эфиры в списках любимых треков и включать их при воспроизведении списка': 'Show live streams in favorite tracks and include them when playing the list',
   'Мультиволна — из всех сервисов': 'Multi-Wave — across all services',

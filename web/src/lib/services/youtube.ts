@@ -337,7 +337,7 @@ function pageRows(parsed: any): { shelves: any[]; token?: string } {
   return { shelves: [] }
 }
 
-export async function home(cat: CatalogContext = fallbackCatalog): Promise<Section[]> {
+export async function home(cat: CatalogContext = fallbackCatalog, { includeLibrary = true } = {}): Promise<Section[]> {
   const client = await yt()
   let feed: any = await client.music.getHomeFeed()
   const shelves: any[] = [...(feed.sections ?? [])]
@@ -370,7 +370,9 @@ export async function home(cat: CatalogContext = fallbackCatalog): Promise<Secti
     if (into.tracks.length && into.tracks.length >= into.sets.length) sections.push({ title, sets: [], tracks: into.tracks })
     else if (into.sets.length) sections.push({ title, sets: into.sets })
   }
-  if (await signedIn()) {
+  if (!includeLibrary) {
+    for (const section of sections) section.sets = section.sets.filter((id) => id !== 'yt:pl:LM')
+  } else if (await signedIn()) {
     cat.putSet({ id: 'yt:pl:LM', kind: 'liked', service: 'yt', title: tr('Понравившаяся музыка'), subtitle: tr('Автоплейлист'), color: '#e53935', tracks: [], cover: null })
     // Home puts the liked playlist in a different row each time, or leaves it out; it goes first.
     for (const section of sections) section.sets = section.sets.filter((id) => id !== 'yt:pl:LM')

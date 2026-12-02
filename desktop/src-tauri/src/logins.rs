@@ -473,8 +473,9 @@ fn sp_login(app: &AppHandle) -> Answer {
 async fn sp_renew(app: &AppHandle, stale: &str) -> Option<SpotifySession> {
     let logins = &app.state::<AppState>().logins;
     let _one = logins.sp_renewal.lock().await;
-    if let Some(s) = logins.spotify.lock().unwrap().clone().filter(|s| s.handle != stale && s.expires_at > now_ms() + 60_000) {
-        return Some(s);
+    let existing = logins.spotify.lock().unwrap().clone();
+    if let Some(s) = existing.as_ref().filter(|s| s.handle != stale && s.expires_at > now_ms() + 60_000) {
+        return Some(s.clone());
     }
     let s = services(app);
     cookie(app, &s.sp_cookie, "sp_dc").await?;
@@ -488,7 +489,12 @@ async fn sp_renew(app: &AppHandle, stale: &str) -> Option<SpotifySession> {
     })
     .await;
     close(app, "renew-sp");
+    let mut current = logins.spotify.lock().unwrap();
+    // Visible sign-in may have installed a new handle while the renewal window was open.
+    if current.as_ref().map(|s| &s.handle) != existing.as_ref().map(|s| &s.handle) {
+        return current.clone().filter(|s| s.expires_at > now_ms());
+    }
     let session = found.into_inner().unwrap()?;
-    *logins.spotify.lock().unwrap() = Some(session.clone());
+    *current = Some(session.clone());
     Some(session)
 }

@@ -56,6 +56,13 @@ export interface Library {
   artists: string[]
 }
 
+export interface LibraryPage {
+  songs: string | null
+  collections: string[]
+  artists: string[]
+  next?: (cat: CatalogContext) => Promise<LibraryPage>
+}
+
 export const signedIn = (svc: Service) =>
   svc === 'sc' ? !!accounts.sc : svc === 'ya' ? !!accounts.ya : svc === 'sp' ? !!accounts.sp : svc === 'am' ? !!accounts.am : svc === 'lo' ? local.hasFiles() : accounts.yt
 
@@ -108,6 +115,10 @@ export async function home(svc: Service, cat: CatalogContext = defaultCatalog): 
   if (svc === 'am') return tidy(await applemusic.home(cat))
   if (svc === 'lo') return local.home(cat)
   return tidy(await youtube.home(cat))
+}
+
+export async function discovery(svc: Service, cat: CatalogContext): Promise<Section[]> {
+  return svc === 'yt' ? tidy(await youtube.home(cat, { includeLibrary: false })) : home(svc, cat)
 }
 
 async function fetchRawSet(id: string, cat: CatalogContext = defaultCatalog): Promise<TrackSet> {
@@ -245,6 +256,13 @@ export async function library(svc: Service, cat: CatalogContext = defaultCatalog
               ? await local.library(cat, opts)
               : await youtube.library(cat, opts)
   return { ...l, likedIds: unique(l.likedIds), playlists: unique(l.playlists), artists: unique(l.artists) }
+}
+
+export async function libraryPage(svc: Service, cat: CatalogContext): Promise<LibraryPage> {
+  if (svc === 'sp') return spotify.libraryPage(cat)
+  if (svc === 'am') return applemusic.libraryPage(cat)
+  const saved = await library(svc, cat, { strict: true })
+  return { songs: saved.liked, collections: saved.playlists, artists: saved.artists }
 }
 
 export async function setLiked(t: Track, liked: boolean): Promise<void> {

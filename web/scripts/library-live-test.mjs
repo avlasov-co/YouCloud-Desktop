@@ -53,3 +53,84 @@ assert.equal(state.queue[0].length,3)
 assert.match(state.queue[3],/:live$/,'changing preference must not resume a stale filtered queue')
 console.log('Live favorites: metadata, save/restore, missing lengths, direct playlist and filtered playback passed')
 
+const spotifyCatalog = moduleFrom('../src/lib/catalog.ts', { './i18n.svelte': { tr, i18n: { lang: 'ru' } } })
+const spotifyCalls = []
+const spotifyAlbum = (id) => ({
+  item: { __typename: 'AlbumResponseWrapper', data: { __typename: 'Album', uri: `spotify:album:${id}`, name: id } },
+})
+const spotifyPlaylist = {
+  item: { __typename: 'PlaylistResponseWrapper', data: { __typename: 'Playlist', uri: 'spotify:playlist:saved', name: 'Saved playlist' } },
+}
+const firstAccount = { id: 'alice', name: 'Alice', token: 'fixture', clientToken: 'fixture-client', expiresAt: Date.now() + 100_000 }
+const spotifyAccounts = { sp: firstAccount }
+let sendRenewal
+const waitForRenewal = () => new Promise((resolve) => { sendRenewal = resolve })
+const spotify = moduleFrom('../src/lib/services/spotify.ts', {
+  '../i18n.svelte': { tr },
+  '../catalog': spotifyCatalog,
+  '../accounts.svelte': { accounts: spotifyAccounts, setSpotify: (account) => { spotifyAccounts.sp = account } },
+  '../extension': {
+    extension: async () => '0.11.0',
+    spotifySupported: () => true,
+    extensionCall: async () => new Promise((resolve) => sendRenewal(resolve)),
+  },
+  '../net': {
+    postJson: async (_url, { operationName, variables }, { headers }) => {
+      if (operationName === 'profileAttributes') {
+        assert.equal(headers.authorization, 'Bearer bob-renewed')
+        return { data: { me: { profile: { username: 'bob' } } } }
+      }
+      spotifyCalls.push([operationName, variables.offset])
+      assert.equal(operationName, 'libraryV3', 'library preview requests only collection metadata')
+      const items = variables.offset === 0 ? [spotifyPlaylist, spotifyAlbum('first')] : [spotifyAlbum('second')]
+      return { data: { me: { libraryV3: { items, totalCount: 3 } } } }
+    },
+  },
+  '../toast.svelte': {},
+  './soundcloud': {},
+  './audioMatch': {},
+  './spotifyMatch': {},
+  './yandex': {},
+  './youtube': {},
+}, '', {
+  crypto,
+  localStorage: {
+    getItem: (key) => key === 'yc.sp.bundle'
+      ? JSON.stringify({ at: Date.now(), totpSecretHex: 'abcd', hashes: { home: 'test', libraryV3: 'test', profileAttributes: 'test' } })
+      : null,
+  },
+})
+const firstCatalog = spotifyCatalog.createCatalog()
+const firstPage = await spotify.libraryPage(firstCatalog)
+assert.equal(firstPage.songs, 'sp:likes')
+assert.equal(firstCatalog.set(firstPage.songs).loaded, undefined)
+assert.deepEqual([...firstPage.collections], ['sp:pl:saved', 'sp:al:first'])
+assert.deepEqual(spotifyCalls, [['libraryV3', 0]])
+const nextCatalog = spotifyCatalog.createCatalog()
+const secondPage = await firstPage.next(nextCatalog)
+assert.deepEqual([...secondPage.collections], ['sp:al:second'])
+assert.equal(nextCatalog.set('sp:al:second').title, 'second')
+assert.equal(secondPage.next, undefined)
+assert.deepEqual(spotifyCalls, [['libraryV3', 0], ['libraryV3', 2]])
+
+spotifyAccounts.sp = { ...firstAccount, expiresAt: 0 }
+const renewalStarted = waitForRenewal()
+const staleFetch = spotify.libraryPage(spotifyCatalog.createCatalog())
+const secondAccount = { ...firstAccount, id: 'bob', name: 'Bob', token: 'bob-token' }
+const finishRenewal = await Promise.race([renewalStarted, staleFetch])
+spotifyAccounts.sp = secondAccount
+finishRenewal({ token: 'alice-renewed', clientToken: 'fixture-client', expiresAt: Date.now() + 100_000 })
+await assert.rejects(staleFetch, /Сессия Spotify истекла/)
+assert.equal(spotifyAccounts.sp, secondAccount, 'a late Spotify renewal cannot replace another account’s credentials')
+assert.deepEqual(spotifyCalls, [['libraryV3', 0], ['libraryV3', 2]], 'a stale request cannot fetch the previous listener’s library')
+
+spotifyAccounts.sp = { ...secondAccount, expiresAt: 0 }
+const nextRenewal = waitForRenewal()
+const refreshedFetch = spotify.libraryPage(spotifyCatalog.createCatalog())
+const finishNextRenewal = await Promise.race([nextRenewal, refreshedFetch])
+finishNextRenewal({ token: 'bob-renewed', clientToken: 'fixture-client', expiresAt: Date.now() + 100_000 })
+assert.equal((await refreshedFetch).songs, 'sp:likes')
+assert.equal(spotifyAccounts.sp.token, 'bob-renewed')
+assert.equal(spotifyAccounts.sp.id, secondAccount.id)
+console.log('Spotify library hub: metadata first, on-demand pagination and account-switch protection passed')
+

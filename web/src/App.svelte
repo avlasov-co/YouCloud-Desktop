@@ -3,6 +3,7 @@
   import { onHostEvent } from './lib/extension'
   import { transparentInMasaki } from './lib/masaki.svelte'
   import { observeHostGlass } from './lib/hostGlass'
+  import { shown } from './lib/shownServices.svelte'
   import { app, currentTrack } from './lib/state.svelte'
   import { applyTheme, DEFAULT_SEED } from './lib/theme'
   import Snackbar from './components/Snackbar.svelte'
@@ -84,6 +85,14 @@
           <Search />
         {:else if app.route.name === 'liked'}
           <Liked />
+        {:else if app.route.name === 'library'}
+          {#if shown.desktop}
+            {#await import('./pages/Library.svelte') then { default: Library }}
+              <Library source={app.route.id} />
+            {/await}
+          {:else}
+            <Liked />
+          {/if}
         {:else if app.route.name === 'friends'}
           <Friends />
         {:else if app.route.name === 'settings'}

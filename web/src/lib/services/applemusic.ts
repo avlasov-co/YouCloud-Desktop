@@ -10,7 +10,7 @@ import { tr } from '../i18n.svelte'
 import { accounts, setAppleMusic } from '../accounts.svelte'
 import { colorFor, defaultCatalog, type ArtistRef, type CatalogContext, type SetKind, type Track, type TrackSet } from '../catalog'
 import { extensionFetch } from '../extension'
-import type { ArtistPage, LibraryOptions, SearchResult, Section, Stream } from '../live'
+import type { ArtistPage, LibraryOptions, LibraryPage, SearchResult, Section, Stream } from '../live'
 import { HttpError } from '../net'
 import { clearMatchCache, findAudio, findAudioFailed, type MatchOptions } from './audioMatch'
 import { getSpotifyAudioPriority } from './spotify'
@@ -31,12 +31,16 @@ const signedOut = () => new Error(tr('Apple Music: вход истёк — во�
 async function api<T>(path: string): Promise<T> {
   const headers: Record<string, string> = {}
   const token = accounts.am?.token
+  const session = accounts.amSession
   if (token) headers['music-user-token'] = token
   const url = API + path
   const r = await extensionFetch(url, { headers })
-  if ((r.status === 401 || r.status === 403) && path.startsWith('/v1/me/')) {
-    setAppleMusic(null)
-    throw signedOut()
+  if (path.startsWith('/v1/me/')) {
+    if (accounts.amSession !== session) throw new Error(tr('Аккаунт изменился: повтори действие'))
+    if (r.status === 401 || r.status === 403) {
+      setAppleMusic(null, session)
+      throw signedOut()
+    }
   }
   if (!r.ok) throw new HttpError(r.status, await r.text(), url)
   return (await r.json()) as T
@@ -46,10 +50,11 @@ async function api<T>(path: string): Promise<T> {
 async function storefront(): Promise<string> {
   const known = accounts.am?.storefront
   if (known) return known
+  const session = accounts.amSession
   const data = await api<{ data?: { id?: string }[] }>('/v1/me/storefront')
   const sf = data.data?.[0]?.id
   if (!sf) throw new Error(tr('Apple Music не назвал страну магазина'))
-  if (accounts.am) setAppleMusic({ ...accounts.am, storefront: sf })
+  if (accounts.am) setAppleMusic({ ...accounts.am, storefront: sf }, session)
   return sf
 }
 
@@ -148,6 +153,10 @@ export async function home(cat: CatalogContext = defaultCatalog): Promise<Sectio
   return sections
 }
 
+function savedSongs(): TrackSet {
+  return { id: LIBRARY_ID, kind: 'liked', service: 'am', title: tr('Песни'), subtitle: 'Apple Music', color: COLOR, cover: null, tracks: [] }
+}
+
 async function loadLibrary(cat: CatalogContext): Promise<TrackSet> {
   const ids: string[] = []
   let total = Infinity
@@ -158,7 +167,7 @@ async function loadLibrary(cat: CatalogContext): Promise<TrackSet> {
     ids.push(...items.map((i) => putSong(i, cat)))
     if (items.length === 0) break
   }
-  return finish(cat, { id: LIBRARY_ID, kind: 'liked', service: 'am', title: tr('Медиатека'), subtitle: 'Apple Music', color: COLOR, cover: null, tracks: ids, total: Number.isFinite(total) ? total : ids.length })
+  return finish(cat, { ...savedSongs(), title: tr('Медиатека'), tracks: ids, total: Number.isFinite(total) ? total : ids.length })
 }
 
 export async function loadSet(id: string, cat: CatalogContext = defaultCatalog): Promise<TrackSet> {
@@ -226,6 +235,42 @@ export async function library(cat: CatalogContext = defaultCatalog, opts: Librar
     opts.onPartial?.()
   }
   return { liked: likes.id, likedIds: likes.tracks, playlists, artists: [] as string[] }
+}
+
+function nextOffset(next: string | undefined, path: string, offset: number): number | undefined {
+  if (!next) return
+  const url = new URL(next, API)
+  const value = url.searchParams.get('offset')
+  if (url.origin !== API || url.pathname !== path || !value || !/^\d+$/.test(value)) return
+  const start = Number(value)
+  if (Number.isSafeInteger(start) && start > offset) return start
+}
+
+async function libraryCollections(kind: 'playlists' | 'albums', offset: number | undefined, cat: CatalogContext) {
+  if (offset === undefined) return { ids: [], next: undefined }
+  const path = `/v1/me/library/${kind}`
+  const data = await api<{ data?: Item[]; next?: string }>(`${path}?limit=${PAGE}${offset ? `&offset=${offset}` : ''}`)
+  const ids = (data.data ?? []).map((item) => putSetItem(item, cat)).filter((id) => id !== null)
+  return { ids, next: nextOffset(data.next, path, offset) }
+}
+
+async function collectionPage(cat: CatalogContext, playlistOffset?: number, albumOffset?: number): Promise<LibraryPage> {
+  const [playlists, albums] = await Promise.all([
+    libraryCollections('playlists', playlistOffset, cat),
+    libraryCollections('albums', albumOffset, cat),
+  ])
+  return {
+    songs: null,
+    collections: [...new Set([...playlists.ids, ...albums.ids])],
+    artists: [],
+    next: playlists.next !== undefined || albums.next !== undefined
+      ? (target) => collectionPage(target, playlists.next, albums.next)
+      : undefined,
+  }
+}
+
+export async function libraryPage(cat: CatalogContext): Promise<LibraryPage> {
+  return { ...await collectionPage(cat, 0, 0), songs: cat.putSet(savedSongs()) }
 }
 
 /** What a music.apple.com link points at: a song (an album link with ?i=), an album, a playlist, an artist. */

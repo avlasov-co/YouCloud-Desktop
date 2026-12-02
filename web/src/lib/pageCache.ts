@@ -8,6 +8,7 @@ import type { ArtistPage } from './live'
 const STORAGE_PREFIX = 'yc.page.v1:'
 const INDEX_KEY = 'yc.page.v1.index'
 const MAX_DISK_ENTRIES = 60
+const accountSpecificSet = (id: string) => id.endsWith(':likes') || id === 'yt:pl:LM' || id === 'am:library' || /^am:l(p|al):/.test(id)
 
 export const ALBUM_FRESH_MS = 7 * 24 * 3600_000
 export const PLAYLIST_FRESH_MS = 3 * 60_000
@@ -105,7 +106,7 @@ export function getCachedSet(
   id: string,
   cat: CatalogContext = defaultCatalog,
 ): { set: TrackSet; stale: boolean } | null {
-  if (id.endsWith(':likes') || id === 'yt:pl:LM') return null
+  if (accountSpecificSet(id)) return null
   const key = `set:${id}`
   let entry = l1.get(key) as CachedSetEntry | undefined
   if (!entry) {
@@ -126,7 +127,7 @@ export function getCachedSet(
 }
 
 export function putCachedSet(set: TrackSet, cat: CatalogContext = defaultCatalog) {
-  if (!set?.id || set.kind === 'liked' || set.id.endsWith(':likes') || set.id === 'yt:pl:LM' || !set.tracks?.length) return
+  if (!set?.id || set.kind === 'liked' || accountSpecificSet(set.id) || !set.tracks?.length) return
   const tracks: Track[] = []
   const artistMap = new Map<string, Artist>()
   if (set.artist?.id) {

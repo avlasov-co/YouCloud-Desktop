@@ -54,16 +54,18 @@ async function useSpotify(session: SpotifyTokenPayload & { spDc?: string }) {
 /** [token]: a Music User Token, or the desktop app's handle for its web player sign-in. Taken once
  *  Apple answers with the storefront — a token it refuses signs nothing in. */
 async function useAppleMusic(token: string) {
-  const prev = accounts.am?.token
   setAppleMusic({ token, storefront: '' })
+  const session = accounts.amSession
+  void invalidateServiceHomeCache('am')
   try {
     const { storefront } = await applemusic.account()
-    setAppleMusic({ token, storefront, name: tr('магазин %s', storefront.toUpperCase()) })
+    if (!setAppleMusic({ token, storefront, name: tr('магазин %s', storefront.toUpperCase()) }, session)) {
+      throw new Error(tr('Аккаунт изменился: повтори действие'))
+    }
   } catch (e) {
-    setAppleMusic(null)
+    setAppleMusic(null, session)
     throw e
   }
-  if (prev !== token) void invalidateServiceHomeCache('am')
   return 'Apple Music'
 }
 
