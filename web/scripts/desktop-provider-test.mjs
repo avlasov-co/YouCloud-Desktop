@@ -92,12 +92,21 @@ async function advance(ms) {
 imports['./extension'].extensionCall = async (name, _timeout, command) => {
   assert.equal(name, 'soloist')
   calls.push(command)
+  if (command.op === 'connect' || command.op === 'setup') return '45321'
   if (command.op === 'state') return snapshot
   if (command.op === 'pause') snapshot = { ...snapshot, status: 'paused' }
   return true
 }
 imports['./live'] = live
 imports['./spotifySoloist'] = load('../src/lib/spotifySoloist.ts', globals)
+const soloist = imports['./spotifySoloist']
+soloist.forgetSoloistPort()
+assert.equal(await soloist.playbackPort(), '45321')
+assert.equal(stash.has('yc.desktop.soloist.port'), false, 'dynamic engine ports are discovered again after restarting')
+await soloist.setupSoloist('fixture-key')
+assert.ok(calls.some(({ op, key }) => op === 'setup' && key === 'fixture-key'))
+assert.ok(![...stash.values()].includes('fixture-key'), 'YouCloud does not persist the API key')
+await soloist.connectSoloist('9090')
 const anchored = { status: 'playing', position: { position_ms: 500, timestamp_ms: 10_000, speed: 1 } }
 assert.equal(imports['./spotifySoloist'].soloistPosition(anchored, 10, 11_000), 1.5)
 assert.equal(imports['./spotifySoloist'].soloistPosition({ ...anchored, status: 'paused' }, 10, 11_000), 0.5)
@@ -177,3 +186,47 @@ await advance(200)
 assert.equal(htmlPlayed, true)
 assert.equal(spotifyStatusAtHtmlPlay, 'paused')
 console.log('Desktop provider player: Spotify confirmation, ad handling and local playback handoff passed')
+
+// SoundCloud can retire a rendition or return a preview alongside a full stream.
+const releases = []
+const scCatalog = new Map()
+const scVariant = (name, preset = name, protocol = 'hls', snipped = false) => ({
+  url: `https://api-v2.soundcloud.com/media/${name}`,
+  preset, format: { protocol }, snipped,
+})
+const entries = [
+  scVariant('aac_160k'),
+  scVariant('preview', 'aac_160k', 'hls', true),
+  scVariant('aac_96k'),
+  scVariant('abr_sq'),
+  scVariant('encrypted', 'aac_160k', 'ctr-encrypted-hls'),
+]
+imports['../i18n.svelte'] = { tr: (s) => s }
+imports['../accounts.svelte'] = { scToken: () => undefined }
+imports['../catalog'] = { tracks: scCatalog, colorFor: () => '', putTrack: (t) => (scCatalog.set(t.id, t), t.id) }
+class SoundCloudHttpError extends Error {
+  constructor(status, body) { super(`HTTP ${status}`); Object.assign(this, { status, body }) }
+}
+imports['../net'] = {
+  HttpError: SoundCloudHttpError,
+  request: async (target) => {
+    const url = new URL(target)
+    releases.push(url.pathname)
+    const response = (data, status = 200) => new Response(JSON.stringify(data), { status })
+    if (url.pathname === '/tracks/7') return response({ id: 7, media: { transcodings: entries } })
+    if (url.pathname === '/tracks/8') return response({ id: 8, media: { transcodings: [entries.at(-1)] } })
+    if (url.pathname.includes('aac_160k')) return response({}, 410)
+    return response({ url: 'https://playback.media-streaming.soundcloud.cloud' + url.pathname + '/playlist.m3u8' })
+  },
+}
+const sc = load('../src/lib/services/soundcloud.ts', { URL, localStorage: { getItem: () => 'fixture' } })
+const scStream = await sc.stream({ id: 'sc:t:7' })
+assert.match(scStream.url, /aac_96k/)
+assert.equal(scStream.hls, true)
+assert.equal(scStream.preview, false)
+assert.match((await scStream.next()).url, /abr_sq/)
+assert.deepEqual(releases, ['/tracks/7', '/media/aac_160k', '/media/aac_96k', '/media/abr_sq'])
+assert.equal((await sc.stream({ id: 'sc:t:9', sc: { transcodings: [entries[1]] } })).preview, true)
+await assert.rejects(() => sc.stream({ id: 'sc:t:8' }), /SoundCloud/)
+assert.ok(!releases.includes('/media/encrypted'))
+console.log('SoundCloud playback: refreshed metadata, AAC fallback, subsequent rendition, preview, and entitlement passed')

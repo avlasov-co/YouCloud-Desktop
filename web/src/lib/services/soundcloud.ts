@@ -36,7 +36,7 @@ const fallbackCatalog: CatalogContext = defaultCatalog ?? {
   putArtist,
 }
 import { getJson, getText, HttpError, request } from '../net'
-import type { ArtistPage, ResultPage, SearchResult } from '../live'
+import type { ArtistPage, ResultPage, SearchResult, Stream } from '../live'
 
 const API = 'https://api-v2.soundcloud.com/'
 const APP_VERSION = '1778677443'
@@ -334,7 +334,7 @@ function scPlayable(t: ScTrack): boolean {
   if (t.streamable === false || t.policy === 'BLOCK') return false
   const streams = t.media?.transcodings
   if (!streams?.length) return true
-  return streams.some((x) => !x.format.protocol.includes('encrypted'))
+  return streams.some(isClearStream)
 }
 
 export function putScTrack(t: ScTrack, cat: CatalogContext = fallbackCatalog): string {
@@ -652,24 +652,51 @@ export async function related(track: Track): Promise<string[]> {
 
 // ---------------------------------------------------------------------------------- playback
 
-export interface Stream {
-  url: string
-  hls: boolean
-}
+const isClearStream = (t: ScTranscoding) => t.format?.protocol === 'hls' || t.format?.protocol === 'progressive'
 
 /** The best stream SoundCloud lets this listener have: never the encrypted (DRM) ones. */
 export async function stream(track: Track): Promise<Stream> {
-  // A track known only by its id — from «Любимое», liked in the app — is asked for in full first.
-  if (!track.sc?.transcodings.length) track = catalogTracks.get(putScTrack(await scGet<ScTrack>(`tracks/${track.id.slice('sc:t:'.length)}`)))!
-  const usable = (track.sc?.transcodings ?? []).filter((t) => !t.format.protocol.includes('encrypted'))
+  const clear = (t: Track) => t.playable === false ? [] : (t.sc?.transcodings ?? []).filter(isClearStream)
+  let usable = clear(track)
+  // Search and saved tracks can be partial or predate the current listener's entitlement.
+  if (!usable.length) {
+    const metadata = await scGet<ScTrack>(`tracks/${track.id.slice('sc:t:'.length)}`)
+    track = catalogTracks.get(putScTrack(metadata))!
+    usable = clear(track)
+  }
+  if (!usable.length) throw new Error(tr('SoundCloud не разрешает воспроизвести этот трек для текущего аккаунта или региона'))
   const whole = usable.filter((t) => !t.snipped)
   const choices = whole.length ? whole : usable
-  const rank = (t: ScTranscoding) =>
-    t.preset.startsWith('aac_160') && t.format.protocol === 'hls' ? 0 : t.format.protocol === 'progressive' ? 1 : t.format.protocol === 'hls' && !t.preset.startsWith('opus') ? 2 : 3
-  const pick = [...choices].sort((a, b) => rank(a) - rank(b))[0]
-  if (!pick) throw new Error(tr('SoundCloud не даёт этот трек'))
-  const resolved = await scGet<{ url: string }>(pick.url.replace(API, ''), { track_authorization: track.sc?.auth })
-  return { url: resolved.url, hls: pick.format.protocol === 'hls' }
+  const rank = (t: ScTranscoding) => {
+    if (t.format.protocol === 'hls' && t.preset.startsWith('aac_160')) return 0
+    if (t.format.protocol === 'hls' && t.preset.startsWith('aac_96')) return 1
+    if (t.format.protocol === 'progressive') return 2
+    return t.preset.startsWith('opus') ? 4 : 3
+  }
+  const ordered = [...new Map(choices.map((t) => [t.url, t])).values()].sort((a, b) => rank(a) - rank(b))
+  const resolveFrom = async (start: number): Promise<Stream> => {
+    let failure: unknown
+    for (let i = start; i < ordered.length; i++) {
+      const pick = ordered[i]
+      try {
+        const resolver = new URL(pick.url, API)
+        if (resolver.origin !== new URL(API).origin) continue
+        const resolved = await scGet<{ url: string }>(resolver.pathname + resolver.search, { track_authorization: track.sc?.auth })
+        const url = new URL(resolved.url)
+        if (url.protocol !== 'https:' || !/(^|\.)(sndcdn\.com|soundcloud\.cloud|soundcloud\.com)$/.test(url.hostname)) continue
+        return {
+          url: url.href,
+          hls: pick.format.protocol === 'hls',
+          preview: pick.snipped,
+          next: i + 1 < ordered.length ? () => resolveFrom(i + 1) : undefined,
+        }
+      } catch (error) {
+        failure = error
+      }
+    }
+    throw failure ?? new Error(tr('SoundCloud не даёт этот трек'))
+  }
+  return resolveFrom(0)
 }
 
 /** Whatever a soundcloud.com page is — a track, a set, a profile — as catalog ids. */

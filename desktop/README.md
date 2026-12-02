@@ -25,9 +25,11 @@ Worker, the browser extension and the extension half of the helper. Plan:
 
 YouCloud Desktop passes the Spotify track URI to Spotify Soloist and follows its playback state. Spotify plays through the local audio device and applies the listener’s account entitlements. Spotify catalog sign-in in YouCloud and pairing the playback device in Spotify Connect are separate steps.
 
-1. Get [Spotify Soloist](https://developer.spotify.com/documentation/soloist) from Spotify. Generate your own key with an eligible Spotify Premium account and pair the device following Spotify’s instructions.
-2. Start Soloist with `--ws 127.0.0.1:9090` in addition to its normal options. Keep that listener on loopback.
-3. In YouCloud, open **Settings → Library → Spotify Soloist**, enter `9090` and select **Connect**. Then select a Spotify track in YouCloud. Choose another port in both places if it is already in use.
+1. Get [Spotify Soloist](https://developer.spotify.com/documentation/soloist) from Spotify. Put the executable on your PATH. On macOS and Linux, YouCloud also checks `~/.local/bin`.
+2. Generate your own Soloist API key with an eligible Spotify Premium account. In YouCloud, open **Settings → Library → Spotify audio**, enter the key and select **Save and start**. Spotify Soloist stores the key through its own setup command.
+3. In Spotify’s device picker, select **YouCloud**. Select a Spotify track in YouCloud. The app discovers the local port automatically.
+
+If you run Spotify Soloist yourself, start it with a loopback listener such as `--ws 127.0.0.1:9090`. Use the automatic port if it uses the standard data directory, or enter your port in **Spotify audio**.
 
 Soloist is installed and updated separately. Spotify advertises lossless on supported Premium configurations. YouCloud reports the playback source. Confirmation of actual stream quality, Free account restrictions and ads on Windows and Linux requires a live account test. Distribution of this integration requires confirmation of Spotify’s terms for this multi-service app.
 

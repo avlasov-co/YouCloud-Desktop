@@ -32,6 +32,7 @@ pub struct AppState {
     pub helper: Helper,
     pub apple: AppleMusic,
     pub local: Arc<crate::local_music::Library>,
+    pub soloist: crate::soloist::Managed,
 }
 
 /// Where the webviews keep their data: YOUCLOUD_PROFILE (tests), else Tauri's default. Every
@@ -120,7 +121,7 @@ pub fn run() {
                 // MusicKit's sign-in page is served by the loopback (apple_music::AUTH_PAGE).
                 Services { am_auth: format!("{}/am/auth", loopback.base).parse().ok(), ..Services::real() }
             };
-            app.manage(AppState { relay, loopback, bridge: Bridge::default(), logins: Logins::default(), services, sc_pages: ScPages::default(), helper: Helper::bundled(), apple: AppleMusic::default(), local: local.clone() });
+            app.manage(AppState { relay, loopback, bridge: Bridge::default(), logins: Logins::default(), services, sc_pages: ScPages::default(), helper: Helper::bundled(), apple: AppleMusic::default(), local: local.clone(), soloist: crate::soloist::Managed::default() });
             // Files may have changed while the app was closed: the index catches up quietly.
             tauri::async_runtime::spawn(async move {
                 local.rescan().await;
@@ -142,6 +143,11 @@ pub fn run() {
             window.build()?;
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("YouCloud failed to start");
+        .build(tauri::generate_context!())
+        .expect("YouCloud failed to start")
+        .run(|app, event| {
+            if matches!(event, tauri::RunEvent::Exit) {
+                app.state::<AppState>().soloist.stop_on_exit();
+            }
+        });
 }

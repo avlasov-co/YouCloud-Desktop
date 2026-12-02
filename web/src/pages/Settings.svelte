@@ -10,7 +10,7 @@
   import AccountForm from '../components/AccountForm.svelte'
   import { accounts } from '../lib/accounts.svelte'
   import { desktopHost } from '../lib/extension'
-  import { connectSoloist, soloistPort } from '../lib/spotifySoloist'
+  import { connectSoloist, setupSoloist, soloistPort } from '../lib/spotifySoloist'
   import * as live from '../lib/live'
   import { connect, connectAppleMusic, connectSoundCloud, connectSpotify, disconnect, refreshYouTube } from '../lib/login'
   import { diagnose } from '../lib/services/youtube'
@@ -57,6 +57,7 @@
   let ytChecking = $state(false)
   const savedSpotifyPort = desktopHost() ? soloistPort() : ''
   let spotifyPort = $state(savedSpotifyPort)
+  let spotifyKey = $state('')
   let soloistChecking = $state(false)
   let soloistStatus = $state('')
   let soloistConnected = $state(!!savedSpotifyPort)
@@ -70,6 +71,25 @@
       await connectSoloist(spotifyPort.trim())
       soloistConnected = true
       soloistDisconnectFailed = false
+      soloistStatus = tr('Spotify Soloist подключён')
+    } catch (error) {
+      soloistStatus = reason(error)
+    } finally {
+      soloistChecking = false
+    }
+  }
+
+  async function saveSpotifyKey(event: SubmitEvent) {
+    event.preventDefault()
+    const key = spotifyKey.trim()
+    spotifyKey = ''
+    soloistChecking = true
+    soloistStatus = ''
+    try {
+      await setupSoloist(key)
+      spotifyPort = ''
+      await connectSoloist('')
+      soloistConnected = true
       soloistStatus = tr('Spotify Soloist подключён')
     } catch (error) {
       soloistStatus = reason(error)
@@ -312,13 +332,18 @@
       }} />
     </div>
     {#if desktopHost()}
-      <p class="overline label">Spotify Soloist</p>
-      <p class="muted t-sub layout-hint">{tr('Запусти Spotify Soloist с локальным WebSocket и подключи устройство через Spotify Connect.')}</p>
+      <p class="overline label">{tr('Звук Spotify')}</p>
+      <p class="muted t-sub layout-hint">{tr('Сохрани ключ Spotify Soloist, затем выбери YouCloud в списке устройств Spotify.')}</p>
+      <form class="paste" onsubmit={saveSpotifyKey}>
+        <input bind:value={spotifyKey} type="password" maxlength="4096" autocomplete="off" placeholder={tr('Ключ Spotify Soloist')} aria-label={tr('Ключ Spotify Soloist')} required />
+        <button class="btn tonal small" disabled={soloistChecking}>{tr('Сохранить и запустить')}</button>
+      </form>
       <form class="paste" onsubmit={checkSoloist}>
-        <input bind:value={spotifyPort} inputmode="numeric" pattern={'[0-9]{1,5}'} placeholder="9090" aria-label={tr('Порт Spotify Soloist')} required />
+        <input bind:value={spotifyPort} inputmode="numeric" pattern={'[0-9]{1,5}'} placeholder={tr('Автоматический порт')} aria-label={tr('Порт Spotify Soloist')} />
         <button class="btn tonal small" disabled={soloistChecking}>{tr('Подключить')}</button>
       </form>
       <div class="row-actions">
+        <a class="btn text small" href="https://developer.spotify.com/dashboard/soloist" target="_blank" rel="noreferrer">{tr('Получить ключ Spotify Soloist')}</a>
         <a class="btn text small" href="https://developer.spotify.com/documentation/soloist/reference/downloads-and-updates" target="_blank" rel="noreferrer">{tr('Загрузить Spotify Soloist')}</a>
         {#if soloistConnected}
           <button class="btn text small" disabled={soloistChecking} onclick={() => disconnectSoloist()}>{tr('Отключить Spotify Soloist')}</button>

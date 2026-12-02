@@ -286,7 +286,7 @@ export function dislike(t: Track): Promise<void> | false {
 
 /** Where a track's sound is; [hls], an HLS playlist; [live], a broadcast's, with no length or end;
  *  [bridge], its playlist and pieces fetched through the extension (see hlsBridge.ts). */
-export type Stream = { url: string; hls: boolean; live?: boolean; bridge?: boolean }
+export type Stream = { url: string; hls: boolean; live?: boolean; bridge?: boolean; preview?: boolean; next?: () => Promise<Stream> }
 export type ProviderStream = { provider: 'spotify'; uri: string }
 
 export function usesDesktopProvider(t?: Track): boolean {

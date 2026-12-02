@@ -34,9 +34,25 @@ export function forgetSoloistPort() {
 }
 
 export async function connectSoloist(port: string): Promise<SoloistState> {
-  const state = await soloistState(port)
-  localStorage.setItem(PORT_KEY, port)
+  const state = await soloistState(port || await managedPort())
+  if (port) localStorage.setItem(PORT_KEY, port)
+  else forgetSoloistPort()
   return state
+}
+
+function managedPort(key?: string): Promise<string> {
+  return extensionCall('soloist', 18_000, key === undefined ? { op: 'connect' } : { op: 'setup', key })
+}
+
+export async function setupSoloist(key: string) {
+  await managedPort(key)
+  forgetSoloistPort()
+}
+
+export async function playbackPort(): Promise<string> {
+  const port = soloistPort() || await managedPort()
+  await soloistState(port)
+  return port
 }
 
 function readState(port: string): Promise<SoloistState> {

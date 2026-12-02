@@ -398,7 +398,7 @@ pub async fn yc_call(app: AppHandle, name: String, args: Option<Value>) -> Resul
         return Ok(answer);
     }
     Ok(match name.as_str() {
-        "soloist" => crate::soloist::call(args.as_ref()).await,
+        "soloist" => crate::soloist::call(&app.state::<AppState>().soloist, args.as_ref()).await,
         "yt-cookies" => {
             let mut names: Vec<String> = Vec::new();
             for url in ["https://www.youtube.com/", "https://music.youtube.com/"] {

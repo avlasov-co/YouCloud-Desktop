@@ -23,7 +23,7 @@ import { HttpError } from './net'
 import * as yandex from './services/yandex'
 import { freshRadioTracks, radioEndType, radioHistory, radioQueue, rememberRadioTrack } from './radioHistory'
 import type { SpotifyAudioPriority } from './services/spotifyMatch'
-import { forgetSoloistPort, soloistPort, soloistPosition, soloistState, SpotifySession, type SoloistState } from './spotifySoloist'
+import { forgetSoloistPort, playbackPort, soloistPosition, SpotifySession, type SoloistState } from './spotifySoloist'
 import { reason, toast } from './toast.svelte'
 
 export type { SpotifyAudioPriority }
@@ -170,7 +170,7 @@ let loaded: string | null = null
 let silent = false
 let loadSeq = 0
 /** The stream playing now, as the service gave it, and how many times it has been asked again. */
-let streamUrl: string | null = null
+let playingStream: live.Stream | null = null
 let attempt = 0
 let wantPlay = false
 let transport = 0
@@ -330,9 +330,7 @@ function showSpotifyItem(snapshot: SoloistState) {
 }
 
 async function playSpotify(t: Track, uri: string, startAt: number, seq: number) {
-  const port = soloistPort()
-  if (!port) throw new Error(tr('Подключи Spotify Soloist в Настройках'))
-  await soloistState(port)
+  const port = await playbackPort()
   if (seq !== loadSeq) return
   let until = Date.now() + 8_000
   let heard = false
@@ -429,12 +427,12 @@ export async function disconnectSpotifyOutput(stoppedByListener = false) {
   forgetSoloistPort()
 }
 
-async function loadCurrent(autoplay: boolean, startAt = 0, retry = 0) {
+async function loadCurrent(autoplay: boolean, startAt = 0, retry = 0, source?: () => Promise<live.Stream>) {
   const t = currentTrack()
   const seq = ++loadSeq
   attempt = retry
   wantPlay = autoplay
-  streamUrl = null
+  playingStream = null
   detach()
   player.providerAd = false
   player.playing = false
@@ -455,7 +453,7 @@ async function loadCurrent(autoplay: boolean, startAt = 0, retry = 0) {
     if (!t) return
     const ready = retry ? null : take(t.id)
     if (ready && (await takeOver(ready, startAt, autoplay, seq))) return
-    const s = await live.stream(t)
+    const s = await (source ? source() : live.stream(t))
     if (seq !== loadSeq) return
     if (!s) {
       // The design's stand-in tracks: no sound, only time passing.
@@ -472,13 +470,15 @@ async function loadCurrent(autoplay: boolean, startAt = 0, retry = 0) {
     // Whether it is a broadcast is known for sure once its sound is found.
     player.live = !!s.live
     if (s.live) player.duration = player.position = 0
-    streamUrl = s.url
+    playingStream = s
+    if (!retry && s.preview) toast(tr('SoundCloud даёт только отрывок этого трека'))
     hls = attach(audio, s, startAt, (e) => seq === loadSeq && recover(t, e))
     loaded = t.id
     if (autoplay) await audio.play()
   } catch (e) {
     if (seq === loadSeq && !(e instanceof DOMException && e.name === 'AbortError')) {
-      if (t) failed(t, e)
+      if (t?.sc && playingStream && !(e instanceof DOMException && e.name === 'NotAllowedError')) recover(t, e)
+      else if (t) failed(t, e)
       else toast(reason(e))
     }
   }
@@ -491,9 +491,15 @@ async function loadCurrent(autoplay: boolean, startAt = 0, retry = 0) {
  * can be refused when fetched).
  */
 function recover(t: Track, e: unknown) {
-  if (attempt < 4 && (directFailed(streamUrl) || readingRefused(streamUrl) || live.streamFailed(t))) {
-    loadCurrent(wantPlay || !audio.paused, audio.currentTime || player.position, attempt + 1)
-    return
+  if (attempt < 4) {
+    const current = playingStream
+    const url = current?.url
+    const routeChanged = directFailed(url) || readingRefused(url)
+    if (routeChanged || current?.next || live.streamFailed(t)) {
+      const source = t.sc && routeChanged && current ? async () => current : current?.next
+      void loadCurrent(wantPlay || !audio.paused, audio.currentTime || player.position, attempt + 1, source)
+      return
+    }
   }
   failed(t, e)
 }
@@ -539,7 +545,7 @@ const AHEAD = 2
 // A stream link kept longer than this may have run out: the track is asked for again.
 const FRESH = 20 * 60_000
 
-type Ready = { id: string; el: HTMLAudioElement | null; hls: Hls | null; url: string; at: number; gone: boolean; done: Promise<void> }
+type Ready = { id: string; el: HTMLAudioElement | null; hls: Hls | null; stream: live.Stream | null; at: number; gone: boolean; done: Promise<void> }
 
 const ahead = new Map<string, Ready>()
 let aheadPlan = 0
@@ -579,7 +585,7 @@ async function planAhead(want: string[]) {
 }
 
 function prepare(t: Track): Ready {
-  const r: Ready = { id: t.id, el: null, hls: null, url: '', at: Date.now(), gone: false, done: Promise.resolve() }
+  const r: Ready = { id: t.id, el: null, hls: null, stream: null, at: Date.now(), gone: false, done: Promise.resolve() }
   ahead.set(t.id, r)
   r.done = (async () => {
     let s: Awaited<ReturnType<typeof live.stream>> = null
@@ -595,11 +601,12 @@ function prepare(t: Track): Ready {
     }
     const el = sound()
     r.el = el
-    r.url = s.url
+    r.stream = s
+    const url = s.url
     // Refused before it plays, it is let go, and the way that failed isn't taken when it comes:
     // SoundCloud's through the Worker, YouTube's from another client.
     const refused = () => {
-      if (!directFailed(r.url) && !readingRefused(r.url)) live.streamFailed(t)
+      if (!directFailed(url) && !readingRefused(url)) live.streamFailed(t)
       letGo(r)
     }
     r.hls = attach(el, s, 0, (e) => (el === audio ? loaded === t.id && recover(t, e) : refused()))
@@ -645,7 +652,7 @@ async function takeOver(r: Ready, startAt: number, autoplay: boolean, seq: numbe
   const before = audio
   audio = r.el!
   hls = r.hls
-  streamUrl = r.url
+  playingStream = r.stream
   loaded = r.id
   setVolume()
   if (Number.isFinite(audio.duration) && audio.duration > 0) player.duration = audio.duration
@@ -653,6 +660,7 @@ async function takeOver(r: Ready, startAt: number, autoplay: boolean, seq: numbe
     if (startAt) audio.currentTime = startAt
     if (autoplay) await audio.play()
     else player.loading = false
+    if (r.stream?.preview) toast(tr('SoundCloud даёт только отрывок этого трека'))
     return true
   } catch (e) {
     // Paused before it started, or another track asked for: nothing to load again.
