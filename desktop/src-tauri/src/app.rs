@@ -2,7 +2,7 @@
 
 use std::{path::PathBuf, sync::Arc};
 
-use tauri::{webview::PageLoadEvent, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{webview::PageLoadEvent, Manager, Runtime, WebviewUrl, WebviewWindowBuilder};
 
 use crate::{
     apple_music::AppleMusic,
@@ -38,6 +38,23 @@ pub struct AppState {
 /// window uses the same one, so a sign-in window's cookies are the main window's.
 pub fn data_dir() -> Option<PathBuf> {
     std::env::var_os("YOUCLOUD_PROFILE").map(PathBuf::from)
+}
+
+pub(crate) fn with_profile<'a, R: Runtime, M: Manager<R>>(
+    builder: WebviewWindowBuilder<'a, R, M>,
+) -> WebviewWindowBuilder<'a, R, M> {
+    let Some(dir) = data_dir() else { return builder };
+    #[cfg(target_os = "macos")]
+    {
+        use sha1::{Digest, Sha1};
+        // WKWebView uses a store identifier, rather than a directory, on macOS 14 and later.
+        let hash = Sha1::digest(dir.to_string_lossy().as_bytes());
+        let mut identifier = [0; 16];
+        identifier.copy_from_slice(&hash[..16]);
+        builder.profile_identifier(identifier)
+    }
+    #[cfg(not(target_os = "macos"))]
+    builder.data_directory(dir)
 }
 
 /// The page half of the bridge, run before the site's own scripts.
@@ -109,15 +126,12 @@ pub fn run() {
                 local.rescan().await;
             });
 
-            let mut window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+            let mut window = with_profile(WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("YouCloud")
                 .inner_size(1280.0, 800.0)
                 .min_inner_size(960.0, 600.0)
                 .use_https_scheme(true)
-                .initialization_script(BRIDGE_JS);
-            if let Some(dir) = data_dir() {
-                window = window.data_directory(dir);
-            }
+                .initialization_script(BRIDGE_JS));
             if let Some(script) = selftest.clone() {
                 window = window.on_page_load(move |w, p| {
                     if p.event() == PageLoadEvent::Finished {

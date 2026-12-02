@@ -20,7 +20,7 @@ use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindo
 use url::Url;
 
 use crate::{
-    app::{data_dir, AppState},
+    app::{with_profile, AppState},
     bridge::{Answer, Jar, Token},
     cookies, youtube_auth,
 };
@@ -242,13 +242,10 @@ pub(crate) fn open(app: &AppHandle, spec: Spec<'_>) -> Result<WebviewWindow, Str
         }
         return Ok(w);
     }
-    let mut b = WebviewWindowBuilder::new(app, spec.label, WebviewUrl::External(spec.url))
+    let mut b = with_profile(WebviewWindowBuilder::new(app, spec.label, WebviewUrl::External(spec.url))
         .title("YouCloud")
         .inner_size(520.0, 720.0)
-        .visible(spec.visible);
-    if let Some(dir) = data_dir() {
-        b = b.data_directory(dir);
-    }
+        .visible(spec.visible));
     if let Some(script) = spec.capture {
         b = b.initialization_script(script);
     }
