@@ -11,4 +11,5 @@ pub mod policy;
 pub mod relay;
 pub mod sc_writes;
 pub mod selftest;
+pub mod soloist;
 pub mod youtube_auth;

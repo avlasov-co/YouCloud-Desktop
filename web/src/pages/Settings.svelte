@@ -9,11 +9,13 @@
   import { avatarUrl, setShareListening, shownName, signOut, social, socialMessage, type ShowcaseItem } from '../lib/social.svelte'
   import AccountForm from '../components/AccountForm.svelte'
   import { accounts } from '../lib/accounts.svelte'
+  import { desktopHost } from '../lib/extension'
+  import { connectSoloist, soloistPort } from '../lib/spotifySoloist'
   import * as live from '../lib/live'
   import { connect, connectAppleMusic, connectSoundCloud, connectSpotify, disconnect, refreshYouTube } from '../lib/login'
   import { diagnose } from '../lib/services/youtube'
   import { clearAudioCache as clearSpotifyAudioCache } from '../lib/services/spotify'
-  import { app, PLAYER_LOOKS, remember, WAVE_LOOKS, type PlayerLook, type SpotifyAudioPriority, type ThemeMode } from '../lib/state.svelte'
+  import { app, disconnectSpotifyOutput, PLAYER_LOOKS, remember, WAVE_LOOKS, type PlayerLook, type SpotifyAudioPriority, type ThemeMode } from '../lib/state.svelte'
   import { reason, toast } from '../lib/toast.svelte'
   import Avatar from '../components/Avatar.svelte'
   import ButtonGroup from '../components/ButtonGroup.svelte'
@@ -53,6 +55,42 @@
   let busy = $state<Service | null>(null)
   let ytReport = $state<string[] | null>(null)
   let ytChecking = $state(false)
+  const savedSpotifyPort = desktopHost() ? soloistPort() : ''
+  let spotifyPort = $state(savedSpotifyPort)
+  let soloistChecking = $state(false)
+  let soloistStatus = $state('')
+  let soloistConnected = $state(!!savedSpotifyPort)
+  let soloistDisconnectFailed = $state(false)
+
+  async function checkSoloist(event: SubmitEvent) {
+    event.preventDefault()
+    soloistChecking = true
+    soloistStatus = ''
+    try {
+      await connectSoloist(spotifyPort.trim())
+      soloistConnected = true
+      soloistDisconnectFailed = false
+      soloistStatus = tr('Spotify Soloist подключён')
+    } catch (error) {
+      soloistStatus = reason(error)
+    } finally {
+      soloistChecking = false
+    }
+  }
+
+  async function disconnectSoloist(stoppedByListener = false) {
+    soloistChecking = true
+    try {
+      await disconnectSpotifyOutput(stoppedByListener)
+      spotifyPort = soloistStatus = ''
+      soloistConnected = soloistDisconnectFailed = false
+    } catch (error) {
+      soloistDisconnectFailed = true
+      soloistStatus = reason(error)
+    } finally {
+      soloistChecking = false
+    }
+  }
 
   async function checkYouTube() {
     ytChecking = true
@@ -273,6 +311,24 @@
         remember('multiServiceWave', v)
       }} />
     </div>
+    {#if desktopHost()}
+      <p class="overline label">Spotify Soloist</p>
+      <p class="muted t-sub layout-hint">{tr('Запусти Spotify Soloist с локальным WebSocket и подключи устройство через Spotify Connect.')}</p>
+      <form class="paste" onsubmit={checkSoloist}>
+        <input bind:value={spotifyPort} inputmode="numeric" pattern={'[0-9]{1,5}'} placeholder="9090" aria-label={tr('Порт Spotify Soloist')} required />
+        <button class="btn tonal small" disabled={soloistChecking}>{tr('Подключить')}</button>
+      </form>
+      <div class="row-actions">
+        <a class="btn text small" href="https://developer.spotify.com/documentation/soloist/reference/downloads-and-updates" target="_blank" rel="noreferrer">{tr('Загрузить Spotify Soloist')}</a>
+        {#if soloistConnected}
+          <button class="btn text small" disabled={soloistChecking} onclick={() => disconnectSoloist()}>{tr('Отключить Spotify Soloist')}</button>
+        {/if}
+        {#if soloistDisconnectFailed}
+          <button class="btn text small" disabled={soloistChecking} onclick={() => disconnectSoloist(true)}>{tr('Я остановил Spotify Soloist')}</button>
+        {/if}
+      </div>
+      {#if soloistStatus}<p class="muted t-sub layout-hint" role="status">{soloistStatus}</p>{/if}
+    {:else}
     <p class="overline label">{tr('Источник звука для Spotify')}</p>
     <ButtonGroup
       options={[
@@ -289,6 +345,7 @@
       }}
     />
     <p class="muted t-sub layout-hint">{spotifyPriorityHint}</p>
+    {/if}
     <div class="row-actions">
       <button class="btn tonal small" onclick={async () => {
         await live.clearAllCaches()

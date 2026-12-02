@@ -38,20 +38,20 @@
         {#key burst}<span class="ic" class:pop={burst > 0}><Icon name="favorite" fill={liked} size={px.icon} /></span>{/key}
         {#if burst > 0}{#key burst}<span class="ring" aria-hidden="true"></span>{/key}{/if}
       </button>
-    {:else if item === 'shuffle' && player.radio}
+    {:else if item === 'shuffle' && player.radio && !player.spotifyActive}
       <button class="xb opt" class:tonal onclick={dislike} disabled={!t} aria-label={tr('Не нравится')} title={tr('Не нравится')}>
         <span class="ic swap"><Icon name="heart_broken" size={px.icon} /></span>
       </button>
     {:else if item === 'shuffle'}
-      <button class="xb toggle opt" class:tonal class:on={player.shuffle} onclick={toggleShuffle} aria-label={tr('Перемешать')} aria-pressed={player.shuffle} title={tr('Перемешать')}>
+      <button class="xb toggle opt" class:tonal class:on={player.shuffle} onclick={toggleShuffle} disabled={player.spotifyActive} aria-label={tr('Перемешать')} aria-pressed={player.shuffle} title={tr('Перемешать')}>
         <span class="ic"><Icon name="shuffle" size={px.icon} /></span>
       </button>
     {:else if item === 'prev'}
-      <button class="xb skip back" class:tonal onclick={prev} disabled={!t} aria-label={tr('Предыдущий')} title={tr('Предыдущий')}>
+      <button class="xb skip back" class:tonal onclick={prev} disabled={!t || player.providerAd || (player.spotifyActive && !player.spotifyActions.includes('skip_prev'))} aria-label={tr('Предыдущий')} title={tr('Предыдущий')}>
         <span class="ic"><Icon name="skip_previous" fill size={px.skip} /></span>
       </button>
     {:else if item === 'play'}
-      <button class="xb play" class:playing={player.playing} onclick={toggle} disabled={!t} aria-label={player.playing ? tr('Пауза') : tr('Играть')}>
+      <button class="xb play" class:playing={player.playing} onclick={toggle} disabled={!t || player.providerAd} aria-label={player.playing ? tr('Пауза') : tr('Играть')}>
         {#if player.loading && t}
           <span class="ic"><LoadingIndicator size={px.loader} contained={false} /></span>
         {:else}
@@ -59,7 +59,7 @@
         {/if}
       </button>
     {:else if item === 'next'}
-      <button class="xb skip forward" class:tonal onclick={() => next()} disabled={!t} aria-label={tr('Следующий')} title={tr('Следующий')}>
+      <button class="xb skip forward" class:tonal onclick={() => next()} disabled={!t || player.providerAd || (player.spotifyActive && !player.spotifyActions.includes('skip_next'))} aria-label={tr('Следующий')} title={tr('Следующий')}>
         <span class="ic"><Icon name="skip_next" fill size={px.skip} /></span>
       </button>
     {:else}
@@ -68,6 +68,7 @@
         class:tonal
         class:on={repeat !== 'off'}
         onclick={cycleRepeat}
+        disabled={player.spotifyActive}
         aria-label={tr('Повтор')}
         aria-pressed={repeat !== 'off'}
         title={repeat === 'one' ? tr('Повтор трека') : repeat === 'all' ? tr('Повтор очереди') : tr('Повтор')}

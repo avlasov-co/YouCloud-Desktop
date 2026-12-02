@@ -4,6 +4,7 @@
 import { tr } from './i18n.svelte'
 import { accounts } from './accounts.svelte'
 import { artist, defaultCatalog, serviceOf, track, type CatalogContext, type Service, type Track, type TrackSet } from './catalog'
+import { desktopHost } from './extension'
 import { invalidateServiceHomeCache } from './homeCache'
 import * as mock from './mock'
 import { clearPageCache, getCachedArtist, getCachedSet, putCachedArtist, putCachedSet } from './pageCache'
@@ -268,9 +269,20 @@ export function dislike(t: Track): Promise<void> | false {
 /** Where a track's sound is; [hls], an HLS playlist; [live], a broadcast's, with no length or end;
  *  [bridge], its playlist and pieces fetched through the extension (see hlsBridge.ts). */
 export type Stream = { url: string; hls: boolean; live?: boolean; bridge?: boolean }
+export type ProviderStream = { provider: 'spotify'; uri: string }
+
+export function usesDesktopProvider(t?: Track): boolean {
+  return !!t && (t.service === 'sp' || t.service === 'am') && desktopHost()
+}
 
 /** Where the track's sound is, or null for the design's stand-in tracks, which have none. */
-export async function stream(t: Track): Promise<Stream | null> {
+export async function stream(t: Track): Promise<Stream | ProviderStream | null> {
+  if (usesDesktopProvider(t)) {
+    if (t.service === 'am') throw new Error(tr('Воспроизведение Apple Music без потерь пока недоступно в этом приложении'))
+    const id = t.sp?.id
+    if (!id || !/^[a-z\d]{22}$/i.test(id)) throw new Error(tr('У трека нет действительного идентификатора Spotify'))
+    return { provider: 'spotify', uri: `spotify:track:${id}` }
+  }
   if (t.sc) return soundcloud.stream(t)
   if (t.ya) return { url: await yandex.stream(t), hls: false }
   if (t.sp) return spotify.stream(t)
@@ -282,6 +294,7 @@ export async function stream(t: Track): Promise<Stream | null> {
 
 /** [t]'s stream wouldn't play: true when the service has another way to give it, tried next time. */
 export function streamFailed(t: Track): boolean {
+  if (usesDesktopProvider(t)) return false
   if (t.sp) return spotify.streamFailed(t)
   if (t.am) return applemusic.streamFailed(t)
   return t.yt ? youtube.streamFailed(t.yt.videoId) : false

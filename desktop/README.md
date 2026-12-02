@@ -21,6 +21,18 @@ Worker, the browser extension and the extension half of the helper. Plan:
   its captcha is passed.
 - **yt-dlp and Discord** come from the Go helper (`web/helper`) as a sidecar (`--serve`).
 
+## Spotify playback on Windows and Linux
+
+YouCloud Desktop passes the Spotify track URI to Spotify Soloist and follows its playback state. Spotify plays through the local audio device and applies the listener’s account entitlements. Spotify catalog sign-in in YouCloud and pairing the playback device in Spotify Connect are separate steps.
+
+1. Get [Spotify Soloist](https://developer.spotify.com/documentation/soloist) from Spotify. Generate your own key with an eligible Spotify Premium account and pair the device following Spotify’s instructions.
+2. Start Soloist with `--ws 127.0.0.1:9090` in addition to its normal options. Keep that listener on loopback.
+3. In YouCloud, open **Settings → Library → Spotify Soloist**, enter `9090` and select **Connect**. Then select a Spotify track in YouCloud. Choose another port in both places if it is already in use.
+
+Soloist is installed and updated separately. Spotify advertises lossless on supported Premium configurations. YouCloud reports the playback source. Confirmation of actual stream quality, Free account restrictions and ads on Windows and Linux requires a live account test. Distribution of this integration requires confirmation of Spotify’s terms for this multi-service app.
+
+Apple Music catalog browsing and sign-in remain available. Apple Music playback on Windows and Linux requires a supported provider path that can verify lossless. The desktop player shows an availability error when you select an Apple Music track.
+
 ## Build
 
 Needs Rust, Node 22, Go (`web/helper/go.mod`), and on Linux `libwebkit2gtk-4.1-dev` plus the

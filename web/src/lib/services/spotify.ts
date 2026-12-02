@@ -21,7 +21,7 @@ import {
   type Track,
   type TrackSet,
 } from '../catalog'
-import { extension, extensionCall, spotifySupported } from '../extension'
+import { desktopHost, extension, extensionCall, spotifySupported } from '../extension'
 import type { ArtistPage, LibraryOptions, ResultPage, SearchResult, SearchSection, Section, Stream } from '../live'
 import { at, getJson, getText, HttpError, postJson } from '../net'
 import { toast } from '../toast.svelte'
@@ -1047,7 +1047,7 @@ export const streamFailed = (track: Track): boolean => findAudioFailed(track)
 export const clearAudioCache = (): void => clearMatchCache()
 
 export function showPlayingVariant(trackId: string) {
-  const label = playingVariant(trackId) ?? tr('Вариант ещё подбирается…')
+  const label = desktopHost() ? 'Spotify Soloist' : (playingVariant(trackId) ?? tr('Вариант ещё подбирается…'))
   toast(tr('Источник Spotify: %s', label))
 }
 

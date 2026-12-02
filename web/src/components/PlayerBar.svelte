@@ -46,7 +46,10 @@
 
 <footer class="bar" style:--cover-rest={COVER_REST} style:--cover-playing={COVER_PLAYING}>
   <section class="island now glass-strong">
-    {#if t}
+    {#if player.providerAd}
+      <span class="cover empty"><ServiceGlyph service="sp" size={22} /></span>
+      <div class="text"><span class="title ellipsis">{tr('Реклама Spotify')}</span></div>
+    {:else if t}
       <button class="cover" class:spinning={player.playing} onclick={() => (app.nowPlaying = true)} aria-label={tr('Открыть плеер')} title={tr('Открыть плеер')}>
         {#key t.id}
           <span class="cover-art"><Cover seed={t.id} color={t.color} src={t.cover} /></span>
@@ -80,13 +83,15 @@
     <PlayerControls items={['shuffle', 'prev', 'play', 'next', 'repeat']} />
 
     <div class="progress" class:idle={!t}>
-      {#if player.live}
+      {#if player.providerAd}
+        <span class="time">{tr('Реклама')}</span>
+      {:else if player.live}
         <!-- A broadcast has no end to be part way to: «В эфире» and the line run full, as in the app. -->
         <span class="live-mark" title={tr('Прямая трансляция')}><span class="dot"></span><span class="label">{tr('В эфире')}</span></span>
         <WavyProgress value={1} playing={player.playing && !player.loading} />
       {:else}
         <span class="time now-time">{time(player.position)}</span>
-        <WavyProgress value={duration ? player.position / duration : 0} playing={player.playing && !player.loading} {duration} onseek={t ? (f) => seek(f * duration) : undefined} />
+        <WavyProgress value={duration ? player.position / duration : 0} playing={player.playing && !player.loading} {duration} onseek={t && (!player.spotifyActive || player.spotifyActions.includes('seek')) ? (f) => seek(f * duration) : undefined} />
         <button class="time end-time" onclick={flipTime} title={left ? tr('Показать длину') : tr('Показать, сколько осталось')}>
           {left && duration ? `−${time(Math.max(0, duration - player.position))}` : time(duration)}
         </button>
