@@ -7,6 +7,21 @@
   if (!cfg || window.__ycCaptured) return
   const got = (window.__ycCaptured = {})
   const matches = (list, url) => list.some((p) => url.startsWith(p))
+  const spotifyPage = location.origin === 'https://open.spotify.com'
+  const spotifySessionResponse = (rawUrl) => {
+    if (!spotifyPage || !rawUrl) return null
+    const url = new URL(rawUrl, location.href)
+    if (url.origin === location.origin && url.pathname === '/api/token') return 'account'
+    if (url.origin === 'https://clienttoken.spotify.com' && url.pathname === '/v1/clienttoken') return 'client'
+    return null
+  }
+  const noteSpotifySession = (kind, body) => {
+    if (kind === 'account' && body?.isAnonymous === false && typeof body.accessToken === 'string' && body.accessToken) {
+      got.spAuth = body.accessToken
+    } else if (kind === 'client' && typeof body?.granted_token?.token === 'string' && body.granted_token.token) {
+      got.spClient = body.granted_token.token
+    }
+  }
   const note = (url, name, value) => {
     let abs
     try {
@@ -38,10 +53,18 @@
     } catch {
       // never in the way of the page's own request
     }
-    return fetch0.apply(this, arguments)
+    const response = fetch0.apply(this, arguments)
+    if (spotifyPage) {
+      response.then((r) => {
+        const kind = r.ok && spotifySessionResponse(r.url)
+        if (kind) return r.clone().json().then((body) => noteSpotifySession(kind, body))
+      }).catch(() => {})
+    }
+    return response
   }
   const open0 = XMLHttpRequest.prototype.open
   const set0 = XMLHttpRequest.prototype.setRequestHeader
+  const send0 = XMLHttpRequest.prototype.send
   XMLHttpRequest.prototype.open = function (method, url) {
     this.__ycUrl = url
     return open0.apply(this, arguments)
@@ -53,5 +76,20 @@
       // as above
     }
     return set0.apply(this, arguments)
+  }
+  if (spotifyPage) {
+    XMLHttpRequest.prototype.send = function () {
+      if (spotifySessionResponse(this.__ycUrl)) {
+        this.addEventListener('load', () => {
+          try {
+            const kind = this.status >= 200 && this.status < 300 && spotifySessionResponse(this.responseURL)
+            if (kind) noteSpotifySession(kind, this.responseType === 'json' ? this.response : JSON.parse(this.responseText))
+          } catch {
+            // The provider page still receives the unmodified response.
+          }
+        }, { once: true })
+      }
+      return send0.apply(this, arguments)
+    }
   }
 })()

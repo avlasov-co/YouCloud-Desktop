@@ -74,3 +74,43 @@ assert.equal(JSON.stringify(formats.orderAudio(list, everything).map((f) => f.ur
 assert.equal(JSON.stringify(formats.orderAudio(list, noOpus).map((f) => f.url)), '["b","d","a","c"]')
 
 console.log('Desktop host: loopback base, media routing, wave route and format order passed')
+
+// The web player can return session details in its own responses before any request uses them.
+const captureScript = readFileSync(new URL('../../desktop/src/capture.js', import.meta.url), 'utf8')
+function providerCapture(origin) {
+  let answer
+  const window = {
+    __ycCapture: { sp: [], sc: [], am: [] },
+    fetch: async () => answer,
+  }
+  vm.runInNewContext(captureScript, {
+    window, URL, Headers, Request, XMLHttpRequest: class {},
+    location: { origin, href: origin + '/' },
+  })
+  return {
+    captured: window.__ycCaptured,
+    fetch: async (url, body, status = 200) => {
+      answer = new Response(JSON.stringify(body), { status })
+      Object.defineProperty(answer, 'url', { value: url })
+      const actual = await window.fetch(url)
+      assert.equal(actual, answer, 'the provider keeps its own response')
+      assert.deepEqual(await actual.json(), body, 'capture does not consume the provider response')
+      await new Promise((resolve) => setImmediate(resolve))
+    },
+  }
+}
+const spotifyCapture = providerCapture('https://open.spotify.com')
+const tokenUrl = 'https://open.spotify.com/api/token'
+const clientUrl = 'https://clienttoken.spotify.com/v1/clienttoken'
+await spotifyCapture.fetch(tokenUrl, { accessToken: 'guest', isAnonymous: true })
+await spotifyCapture.fetch(tokenUrl, { accessToken: 'denied', isAnonymous: false }, 401)
+await spotifyCapture.fetch('https://open.spotify.com.example.test/api/token', { accessToken: 'foreign', isAnonymous: false })
+assert.equal(spotifyCapture.captured.spAuth, undefined)
+await spotifyCapture.fetch(tokenUrl, { accessToken: 'account', isAnonymous: false })
+await spotifyCapture.fetch(clientUrl, { granted_token: { token: 'client' } })
+assert.equal(spotifyCapture.captured.spAuth, 'account')
+assert.equal(spotifyCapture.captured.spClient, 'client')
+const foreignCapture = providerCapture('https://example.test')
+await foreignCapture.fetch(clientUrl, { granted_token: { token: 'foreign' } })
+assert.equal(foreignCapture.captured.spClient, undefined)
+console.log('Spotify desktop: same-page account response, client response, and scope passed')
