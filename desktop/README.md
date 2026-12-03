@@ -21,11 +21,7 @@ Worker, the browser extension and the extension half of the helper. Plan:
   its captcha is passed.
 - **yt-dlp and Discord** come from the Go helper (`web/helper`) as a sidecar (`--serve`).
 
-## Spotify playback
-
-The default **Spotify app** output opens the exact selected track in Spotify. On macOS, YouCloud requests playback through Spotify’s installed AppleScript interface when system Automation permission is available. If playback cannot be confirmed there, or on Windows and Linux, YouCloud opens the track through the operating system. If no Spotify handler is available, the same track opens in the Spotify web player. Use the Spotify player’s own controls with this output.
-
-Select **Spotify Soloist** in **Settings → Library → Spotify audio** for YouCloud’s in-app Spotify playback controls.
+## Spotify playback on Windows and Linux
 
 YouCloud Desktop passes the Spotify track URI to Spotify Soloist and follows its playback state. Spotify plays through the local audio device and applies the listener’s account entitlements. Spotify catalog sign-in in YouCloud and pairing the playback device in Spotify Connect are separate steps.
 
@@ -33,7 +29,7 @@ YouCloud Desktop passes the Spotify track URI to Spotify Soloist and follows its
 2. Generate your own Soloist API key with an eligible Spotify Premium account. In YouCloud, open **Settings → Library → Spotify audio**, enter the key and select **Save and start**. Spotify Soloist stores the key through its own setup command.
 3. In Spotify’s device picker, select **YouCloud**. Select a Spotify track in YouCloud. The app discovers the local port automatically.
 
-If you run Spotify Soloist yourself, start it with a loopback listener such as `--ws 127.0.0.1:9090`. Use the automatic port if it uses the standard data directory, or enter your port in **Spotify audio**.
+YouCloud starts Soloist for playback after you configure an output in **Spotify audio**. If you already set up Soloist in an older build, select **Connect** once with the port left blank to reuse the existing setup. If you run Soloist yourself on a loopback listener such as `--ws 127.0.0.1:9090`, enter that port in **Spotify audio** and select **Connect**.
 
 Soloist is installed and updated separately. Spotify advertises lossless on supported Premium configurations. YouCloud reports the playback source. Confirmation of actual stream quality, Free account restrictions and ads on Windows and Linux requires a live account test. Distribution of this integration requires confirmation of Spotify’s terms for this multi-service app.
 
@@ -41,15 +37,7 @@ Apple Music catalog browsing and sign-in remain available. Apple Music playback 
 
 ## Build
 
-Needs Rust, Node 22, Go (`web/helper/go.mod`), and on Linux `libwebkit2gtk-4.1-dev` plus the
-GStreamer plugins (good, bad, libav).
-
-```bash
-npm ci --prefix ../web && npm ci
-npm --prefix ../web run build          # the site the app serves
-node scripts/build-sidecars.mjs         # the helper, for this machine
-npm run build                           # installers (src-tauri/target/release/bundle)
-```
+See the [desktop build and service setup guide](../BUILD.md) for Windows, Linux and macOS commands.
 
 For development, `cargo run` in `src-tauri` with `YOUCLOUD_HELPER_BIN` pointing at a built helper.
 

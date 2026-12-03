@@ -2,6 +2,7 @@ import { extensionCall } from './extension'
 import { tr } from './i18n.svelte'
 
 const PORT_KEY = 'yc.desktop.soloist.port'
+const MANAGED_KEY = 'yc.desktop.soloist.managed'
 const OWNERSHIP_KEY = 'yc.desktop.soloist.playback'
 const POLL_MS = 850
 
@@ -29,15 +30,29 @@ export function soloistPort(): string {
   return localStorage.getItem(PORT_KEY) ?? ''
 }
 
-export function forgetSoloistPort() {
+export function soloistConfigured(): boolean {
+  return !!soloistPort() || localStorage.getItem(MANAGED_KEY) === '1'
+}
+
+export function forgetSoloistOutput() {
   localStorage.removeItem(PORT_KEY)
+  localStorage.removeItem(MANAGED_KEY)
 }
 
 export async function connectSoloist(port: string): Promise<SoloistState> {
   const state = await soloistState(port || await managedPort())
-  if (port) localStorage.setItem(PORT_KEY, port)
-  else forgetSoloistPort()
+  if (port) {
+    localStorage.setItem(PORT_KEY, port)
+    localStorage.removeItem(MANAGED_KEY)
+  } else {
+    rememberManagedOutput()
+  }
   return state
+}
+
+function rememberManagedOutput() {
+  localStorage.setItem(MANAGED_KEY, '1')
+  localStorage.removeItem(PORT_KEY)
 }
 
 function managedPort(key?: string): Promise<string> {
@@ -46,10 +61,11 @@ function managedPort(key?: string): Promise<string> {
 
 export async function setupSoloist(key: string) {
   await managedPort(key)
-  forgetSoloistPort()
+  rememberManagedOutput()
 }
 
 export async function playbackPort(): Promise<string> {
+  if (!soloistConfigured()) throw new Error(tr('Вывод звука Spotify не настроен'))
   const port = soloistPort() || await managedPort()
   await soloistState(port)
   return port

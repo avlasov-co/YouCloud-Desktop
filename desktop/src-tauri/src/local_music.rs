@@ -396,7 +396,16 @@ pub async fn call(app: &AppHandle, name: &str, args: Option<&Value>) -> Option<A
         },
         "lo-remove-folder" => {
             let raw = args.and_then(|a| a.get("path")).and_then(Value::as_str).unwrap_or("");
-            lib.folders.lock().unwrap().retain(|f| f.as_os_str() != raw);
+            let path = Path::new(raw);
+            let canonical = valid_folder(path).ok();
+            {
+                let mut folders = lib.folders.lock().unwrap();
+                if let Some(index) = folders.iter().position(|folder| folder == path) {
+                    folders.remove(index);
+                } else if let Some(canonical) = canonical {
+                    folders.retain(|folder| *folder != canonical);
+                }
+            }
             Answer::value(serde_json::json!({ "count": lib.rescan().await }))
         }
         "lo-scan" => Answer::value(serde_json::json!({ "count": lib.rescan().await })),

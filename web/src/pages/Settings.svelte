@@ -10,7 +10,7 @@
   import AccountForm from '../components/AccountForm.svelte'
   import { accounts } from '../lib/accounts.svelte'
   import { desktopHost } from '../lib/extension'
-  import { connectSoloist, setupSoloist, soloistPort } from '../lib/spotifySoloist'
+  import { connectSoloist, setupSoloist, soloistConfigured, soloistPort } from '../lib/spotifySoloist'
   import * as live from '../lib/live'
   import { connect, connectAppleMusic, connectSoundCloud, connectSpotify, disconnect, refreshYouTube } from '../lib/login'
   import { diagnose } from '../lib/services/youtube'
@@ -60,7 +60,7 @@
   let spotifyKey = $state('')
   let soloistChecking = $state(false)
   let soloistStatus = $state('')
-  let soloistConnected = $state(!!savedSpotifyPort)
+  let soloistEnabled = $state(desktopHost() && soloistConfigured())
   let soloistDisconnectFailed = $state(false)
 
   async function checkSoloist(event: SubmitEvent) {
@@ -69,7 +69,7 @@
     soloistStatus = ''
     try {
       await connectSoloist(spotifyPort.trim())
-      soloistConnected = true
+      soloistEnabled = true
       soloistDisconnectFailed = false
       soloistStatus = tr('Spotify Soloist подключён')
     } catch (error) {
@@ -87,9 +87,9 @@
     soloistStatus = ''
     try {
       await setupSoloist(key)
+      soloistEnabled = true
       spotifyPort = ''
       await connectSoloist('')
-      soloistConnected = true
       soloistStatus = tr('Spotify Soloist подключён')
     } catch (error) {
       soloistStatus = reason(error)
@@ -103,7 +103,7 @@
     try {
       await disconnectSpotifyOutput(stoppedByListener)
       spotifyPort = soloistStatus = ''
-      soloistConnected = soloistDisconnectFailed = false
+      soloistEnabled = soloistDisconnectFailed = false
     } catch (error) {
       soloistDisconnectFailed = true
       soloistStatus = reason(error)
@@ -333,22 +333,6 @@
     </div>
     {#if desktopHost()}
       <p class="overline label">{tr('Звук Spotify')}</p>
-      <ButtonGroup
-        options={[
-          { value: 'app', label: tr('Приложение Spotify') },
-          { value: 'soloist', label: 'Spotify Soloist' },
-        ]}
-        value={app.spotifyOutput}
-        label={tr('Звук Spotify')}
-        onchange={(output) => {
-          if (!output) return
-          app.spotifyOutput = output
-          remember('spotifyOutput', output)
-        }}
-      />
-      {#if app.spotifyOutput === 'app'}
-        <p class="muted t-sub layout-hint">{tr('YouCloud открывает выбранный трек в Spotify. Управление звуком остаётся в Spotify.')}</p>
-      {:else}
       <p class="muted t-sub layout-hint">{tr('Сохрани ключ Spotify Soloist, затем выбери YouCloud в списке устройств Spotify.')}</p>
       <form class="paste" onsubmit={saveSpotifyKey}>
         <input bind:value={spotifyKey} type="password" maxlength="4096" autocomplete="off" placeholder={tr('Ключ Spotify Soloist')} aria-label={tr('Ключ Spotify Soloist')} required />
@@ -361,7 +345,7 @@
       <div class="row-actions">
         <a class="btn text small" href="https://developer.spotify.com/dashboard/soloist" target="_blank" rel="noreferrer">{tr('Получить ключ Spotify Soloist')}</a>
         <a class="btn text small" href="https://developer.spotify.com/documentation/soloist/reference/downloads-and-updates" target="_blank" rel="noreferrer">{tr('Загрузить Spotify Soloist')}</a>
-        {#if soloistConnected}
+        {#if soloistEnabled}
           <button class="btn text small" disabled={soloistChecking} onclick={() => disconnectSoloist()}>{tr('Отключить Spotify Soloist')}</button>
         {/if}
         {#if soloistDisconnectFailed}
@@ -369,7 +353,6 @@
         {/if}
       </div>
       {#if soloistStatus}<p class="muted t-sub layout-hint" role="status">{soloistStatus}</p>{/if}
-      {/if}
     {:else}
     <p class="overline label">{tr('Источник звука для Spotify')}</p>
     <ButtonGroup

@@ -22,6 +22,8 @@
 
 ### [Скачать последнюю версию](https://github.com/GXUser7/YouCloud/releases/latest)
 
+[YouCloud Desktop for Windows, Linux and macOS · Build from source](BUILD.md)
+
 [Возможности](#возможности) &nbsp;·&nbsp; [Spotify](#как-работает-spotify) &nbsp;·&nbsp; [Горизонтальный режим](#горизонтальный-режим) &nbsp;·&nbsp; [Установка](#установка) &nbsp;·&nbsp; [Как устроено](#как-устроено) &nbsp;·&nbsp; [Сборка](#сборка-из-исходников)
 
 <br>

@@ -320,9 +320,9 @@ async fn paste(app: &AppHandle, args: Option<&Value>) -> Answer {
     let cookie = tauri::webview::Cookie::build((USER_COOKIE, token))
         .domain(s.am_cookie.host_str().unwrap_or_default().to_owned())
         .path("/")
-        .secure(s.am_cookie.scheme() == "https")
-        .max_age(time::Duration::days(180))
-        .build();
+        .max_age(time::Duration::days(180));
+    // Foundation treats the presence of the Secure attribute as true, even for an explicit false.
+    let cookie = if s.am_cookie.scheme() == "https" { cookie.secure(true) } else { cookie }.build();
     match tauri::async_runtime::spawn_blocking(move || main.set_cookie(cookie)).await {
         Ok(Ok(())) => {}
         Ok(Err(e)) => return Answer::error(e.to_string()),

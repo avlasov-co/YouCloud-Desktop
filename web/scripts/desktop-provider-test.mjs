@@ -53,7 +53,7 @@ assert.equal(matches, 1)
 console.log('Desktop provider routing: exact track, explicit Apple Music error, no cross-provider fallback')
 
 desktop = true
-const stash = new Map([['yc.desktop.soloist.port', '9090'], ['yc.spotifyOutput', '"soloist"']])
+const stash = new Map([['yc.desktop.soloist.port', '9090']])
 const calls = []
 const timers = new Map()
 let timerId = 0
@@ -90,12 +90,8 @@ async function advance(ms) {
 }
 
 imports['./extension'].extensionCall = async (name, _timeout, command) => {
-  if (name === 'spotify-app') {
-    calls.push({ op: name, uri: command.uri })
-    return 'opened'
-  }
-  assert.equal(name, 'soloist')
   calls.push(command)
+  assert.equal(name, 'soloist')
   if (command.op === 'connect' || command.op === 'setup') return '45321'
   if (command.op === 'state') return snapshot
   if (command.op === 'pause') snapshot = { ...snapshot, status: 'paused' }
@@ -104,12 +100,20 @@ imports['./extension'].extensionCall = async (name, _timeout, command) => {
 imports['./live'] = live
 imports['./spotifySoloist'] = load('../src/lib/spotifySoloist.ts', globals)
 const soloist = imports['./spotifySoloist']
-soloist.forgetSoloistPort()
-assert.equal(await soloist.playbackPort(), '45321')
-assert.equal(stash.has('yc.desktop.soloist.port'), false, 'dynamic engine ports are discovered again after restarting')
+assert.equal(await soloist.playbackPort(), '9090', 'a previously saved manual output remains usable')
+soloist.forgetSoloistOutput()
+const callsBeforeUnconfiguredPlay = calls.length
+await assert.rejects(() => soloist.playbackPort(), /Spotify.*не настроен/)
+assert.equal(calls.length, callsBeforeUnconfiguredPlay, 'playback without a configured output makes no native call')
 await soloist.setupSoloist('fixture-key')
 assert.ok(calls.some(({ op, key }) => op === 'setup' && key === 'fixture-key'))
 assert.ok(![...stash.values()].includes('fixture-key'), 'YouCloud does not persist the API key')
+assert.equal(await soloist.playbackPort(), '45321', 'explicit setup enables the managed output')
+assert.equal(stash.has('yc.desktop.soloist.port'), false, 'dynamic engine ports are discovered again after restarting')
+await soloist.connectSoloist('')
+assert.equal(await soloist.playbackPort(), '45321', 'explicit connection can reuse an existing managed setup')
+soloist.forgetSoloistOutput()
+await assert.rejects(() => soloist.playbackPort(), /Spotify.*не настроен/, 'disconnect also disables managed output')
 await soloist.connectSoloist('9090')
 const anchored = { status: 'playing', position: { position_ms: 500, timestamp_ms: 10_000, speed: 1 } }
 assert.equal(imports['./spotifySoloist'].soloistPosition(anchored, 10, 11_000), 1.5)
@@ -121,6 +125,19 @@ const state = load('../src/lib/state.svelte.ts', globals)
 const localTrack = { id: 'lo:t:one', service: 'lo', lo: { id: 'one' }, duration: 10 }
 catalog.set(spotify.id, spotify)
 catalog.set(localTrack.id, localTrack)
+
+soloist.forgetSoloistOutput()
+const unconfiguredToasts = []
+imports['./toast.svelte'] = { reason: String, toast: (message) => unconfiguredToasts.push(message) }
+const unconfiguredPlayer = load('../src/lib/state.svelte.ts', globals)
+const beforeUnconfiguredPlay = calls.length
+unconfiguredPlayer.playQueue([spotify.id])
+await flush()
+assert.equal(calls.length, beforeUnconfiguredPlay, 'pressing Play with no Spotify output leaves the native bridge idle')
+assert.equal(unconfiguredPlayer.player.playing, false)
+assert.equal(unconfiguredPlayer.player.loading, false)
+assert.equal(unconfiguredToasts.length, 1)
+await soloist.connectSoloist('9090')
 
 state.playQueue([spotify.id, localTrack.id])
 await flush()
@@ -190,18 +207,6 @@ await advance(200)
 assert.equal(htmlPlayed, true)
 assert.equal(spotifyStatusAtHtmlPlay, 'paused')
 console.log('Desktop provider player: Spotify confirmation, ad handling and local playback handoff passed')
-
-stash.delete('yc.spotifyOutput')
-const appPlayer = load('../src/lib/state.svelte.ts', globals)
-const handedOff = calls.length
-const messages = []
-imports['./toast.svelte'].toast = (message) => messages.push(message)
-appPlayer.playQueue([spotify.id])
-await flush()
-assert.equal(appPlayer.app.spotifyOutput, 'app', 'Spotify app is the default output')
-assert.deepEqual(calls.slice(handedOff), [{ op: 'spotify-app', uri: spotify.sp.uri }])
-assert.equal(appPlayer.player.playing, false, 'a successful handoff is not a YouCloud playback state')
-assert.match(messages.at(-1), /Spotify/)
 
 // SoundCloud can retire a rendition or return a preview alongside a full stream.
 const releases = []

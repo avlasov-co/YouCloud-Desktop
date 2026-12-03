@@ -15,7 +15,7 @@ import { untrack } from 'svelte'
 import { colorFor, putTrack, serviceName, track as trackOf, type Service, type Track } from './catalog'
 import { favorites, setFavorite, supportsFavorite } from './favorites.svelte'
 import { BridgeLoader } from './hlsBridge'
-import { desktopHost, extensionCall } from './extension'
+import { desktopHost } from './extension'
 import * as live from './live'
 import { directFailed, reach, readable, readingRefused } from './media.svelte'
 import { WAVE_MODES, WAVE_MOODS } from './mock'
@@ -23,7 +23,7 @@ import { HttpError } from './net'
 import * as yandex from './services/yandex'
 import { freshRadioTracks, radioEndType, radioHistory, radioQueue, rememberRadioTrack } from './radioHistory'
 import type { SpotifyAudioPriority } from './services/spotifyMatch'
-import { forgetSoloistPort, playbackPort, soloistPosition, SpotifySession, type SoloistState } from './spotifySoloist'
+import { forgetSoloistOutput, playbackPort, soloistPosition, SpotifySession, type SoloistState } from './spotifySoloist'
 import { reason, toast } from './toast.svelte'
 
 export type { SpotifyAudioPriority }
@@ -94,7 +94,6 @@ export const app = $state({
   showLiveInLiked: stored('showLiveInLiked', true),
   multiServiceWave: stored('multiServiceWave', false),
   spotifyAudioPriority: stored<SpotifyAudioPriority>('spotifyAudioPriority', 'yt'),
-  spotifyOutput: stored<'app' | 'soloist'>('spotifyOutput', 'app'),
   query: '',
   waveMood: stored<string | null>('waveMood', null),
   waveMode: stored<string | null>('waveMode', null),
@@ -416,7 +415,10 @@ function clearSpotifySession(session: SpotifySession) {
 }
 
 export async function disconnectSpotifyOutput(stoppedByListener = false) {
-  if (currentTrack()?.service === 'sp') loadSeq++
+  if (currentTrack()?.service === 'sp') {
+    loadSeq++
+    player.loading = false
+  }
   const previous = spotifySession ?? SpotifySession.recover()
   if (previous) {
     spotifySession = previous
@@ -425,7 +427,7 @@ export async function disconnectSpotifyOutput(stoppedByListener = false) {
     clearSpotifySession(previous)
     player.loading = player.playing = false
   }
-  forgetSoloistPort()
+  forgetSoloistOutput()
 }
 
 async function loadCurrent(autoplay: boolean, startAt = 0, retry = 0, source?: () => Promise<live.Stream>) {
@@ -464,21 +466,8 @@ async function loadCurrent(autoplay: boolean, startAt = 0, retry = 0, source?: (
       return
     }
     if ('provider' in s) {
-      if (!autoplay) {
-        player.loading = false
-      } else if (app.spotifyOutput === 'soloist') {
-        await playSpotify(t, s.uri, startAt, seq)
-      } else {
-        const result = await extensionCall<'playing' | 'opened' | 'browser'>('spotify-app', 23_000, { uri: s.uri })
-        if (seq !== loadSeq) return
-        player.loading = false
-        const detail = result === 'playing'
-          ? tr('Играет в приложении Spotify')
-          : result === 'browser'
-            ? tr('Трек открыт в веб-плеере Spotify')
-            : tr('Трек открыт в Spotify. Включи его там')
-        toast(detail)
-      }
+      if (autoplay) await playSpotify(t, s.uri, startAt, seq)
+      else player.loading = false
       return
     }
     // Whether it is a broadcast is known for sure once its sound is found.

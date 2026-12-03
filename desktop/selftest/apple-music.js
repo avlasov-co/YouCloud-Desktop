@@ -8,6 +8,7 @@
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
   const results = {}
   const check = (name, pass, detail) => (results[name] = { pass: !!pass, detail: String(detail) })
+  setTimeout(() => invoke('selftest_done', { ok: false, results: { ...results, watchdog: { pass: false, detail: 'Apple Music checks timed out' } } }), 85_000)
   let seq = 5000
   const ask = (data, timeout = 40000) =>
     new Promise((resolve) => {
@@ -41,9 +42,6 @@
     return false
   }
   const storefront = (token) => ask({ kind: 'fetch', request: { url: 'https://api.music.apple.com/v1/me/storefront', headers: token ? { 'music-user-token': token } : {} } })
-
-  const hello = await ask({ kind: 'ping' }).catch(() => null)
-  void hello
 
   // 1. A pasted cookie.
   const pasted = await ask({ kind: 'call', name: 'am-cookie', args: { token: 'PASTED' } })
