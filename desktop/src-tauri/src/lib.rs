@@ -12,4 +12,5 @@ pub mod relay;
 pub mod sc_writes;
 pub mod selftest;
 pub mod soloist;
+pub mod spotify_app;
 pub mod youtube_auth;

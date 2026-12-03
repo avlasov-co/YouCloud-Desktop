@@ -21,7 +21,11 @@ Worker, the browser extension and the extension half of the helper. Plan:
   its captcha is passed.
 - **yt-dlp and Discord** come from the Go helper (`web/helper`) as a sidecar (`--serve`).
 
-## Spotify playback on Windows and Linux
+## Spotify playback
+
+The default **Spotify app** output opens the exact selected track in Spotify. On macOS, YouCloud requests playback through Spotify’s installed AppleScript interface when system Automation permission is available. If playback cannot be confirmed there, or on Windows and Linux, YouCloud opens the track through the operating system. If no Spotify handler is available, the same track opens in the Spotify web player. Use the Spotify player’s own controls with this output.
+
+Select **Spotify Soloist** in **Settings → Library → Spotify audio** for YouCloud’s in-app Spotify playback controls.
 
 YouCloud Desktop passes the Spotify track URI to Spotify Soloist and follows its playback state. Spotify plays through the local audio device and applies the listener’s account entitlements. Spotify catalog sign-in in YouCloud and pairing the playback device in Spotify Connect are separate steps.
 

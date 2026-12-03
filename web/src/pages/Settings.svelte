@@ -333,6 +333,22 @@
     </div>
     {#if desktopHost()}
       <p class="overline label">{tr('Звук Spotify')}</p>
+      <ButtonGroup
+        options={[
+          { value: 'app', label: tr('Приложение Spotify') },
+          { value: 'soloist', label: 'Spotify Soloist' },
+        ]}
+        value={app.spotifyOutput}
+        label={tr('Звук Spotify')}
+        onchange={(output) => {
+          if (!output) return
+          app.spotifyOutput = output
+          remember('spotifyOutput', output)
+        }}
+      />
+      {#if app.spotifyOutput === 'app'}
+        <p class="muted t-sub layout-hint">{tr('YouCloud открывает выбранный трек в Spotify. Управление звуком остаётся в Spotify.')}</p>
+      {:else}
       <p class="muted t-sub layout-hint">{tr('Сохрани ключ Spotify Soloist, затем выбери YouCloud в списке устройств Spotify.')}</p>
       <form class="paste" onsubmit={saveSpotifyKey}>
         <input bind:value={spotifyKey} type="password" maxlength="4096" autocomplete="off" placeholder={tr('Ключ Spotify Soloist')} aria-label={tr('Ключ Spotify Soloist')} required />
@@ -353,6 +369,7 @@
         {/if}
       </div>
       {#if soloistStatus}<p class="muted t-sub layout-hint" role="status">{soloistStatus}</p>{/if}
+      {/if}
     {:else}
     <p class="overline label">{tr('Источник звука для Spotify')}</p>
     <ButtonGroup

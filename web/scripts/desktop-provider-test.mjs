@@ -53,7 +53,7 @@ assert.equal(matches, 1)
 console.log('Desktop provider routing: exact track, explicit Apple Music error, no cross-provider fallback')
 
 desktop = true
-const stash = new Map([['yc.desktop.soloist.port', '9090']])
+const stash = new Map([['yc.desktop.soloist.port', '9090'], ['yc.spotifyOutput', '"soloist"']])
 const calls = []
 const timers = new Map()
 let timerId = 0
@@ -90,6 +90,10 @@ async function advance(ms) {
 }
 
 imports['./extension'].extensionCall = async (name, _timeout, command) => {
+  if (name === 'spotify-app') {
+    calls.push({ op: name, uri: command.uri })
+    return 'opened'
+  }
   assert.equal(name, 'soloist')
   calls.push(command)
   if (command.op === 'connect' || command.op === 'setup') return '45321'
@@ -186,6 +190,18 @@ await advance(200)
 assert.equal(htmlPlayed, true)
 assert.equal(spotifyStatusAtHtmlPlay, 'paused')
 console.log('Desktop provider player: Spotify confirmation, ad handling and local playback handoff passed')
+
+stash.delete('yc.spotifyOutput')
+const appPlayer = load('../src/lib/state.svelte.ts', globals)
+const handedOff = calls.length
+const messages = []
+imports['./toast.svelte'].toast = (message) => messages.push(message)
+appPlayer.playQueue([spotify.id])
+await flush()
+assert.equal(appPlayer.app.spotifyOutput, 'app', 'Spotify app is the default output')
+assert.deepEqual(calls.slice(handedOff), [{ op: 'spotify-app', uri: spotify.sp.uri }])
+assert.equal(appPlayer.player.playing, false, 'a successful handoff is not a YouCloud playback state')
+assert.match(messages.at(-1), /Spotify/)
 
 // SoundCloud can retire a rendition or return a preview alongside a full stream.
 const releases = []
