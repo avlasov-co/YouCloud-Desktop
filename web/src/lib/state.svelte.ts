@@ -555,6 +555,9 @@ function recover(t: Track, e: unknown) {
     const current = playingStream
     const url = current?.url
     const routeChanged = directFailed(url) || readingRefused(url)
+    // The app's own Spotify audio is what failed: remember that, so the rest of the queue goes to
+    // the matched audio instead of stalling on the same dead route once per track.
+    if (t.service === 'sp' && url?.includes('/sp/')) spotifyNative.noteFailure(t.sp?.id ?? '')
     if (routeChanged || current?.next || live.streamFailed(t)) {
       const source = t.sc && routeChanged && current ? async () => current : current?.next
       void loadCurrent(wantPlay || !audio.paused, audio.currentTime || player.position, attempt + 1, source)

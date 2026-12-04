@@ -69,9 +69,50 @@ assert.equal((await live.stream(spotify)).url, 'https://example.test/matched.mp3
 native.setEnabled(true)
 assert.equal((await live.stream(spotify)).url, 'http://127.0.0.1/x/sp/' + id, 'and switching it back on takes effect at once')
 
+// A free account has no stream this app may play at all, and Spotify says so before any track is
+// asked for. Remembering the tier is what keeps the first track of a session from waiting on a
+// route that cannot answer; the tier arrives from the app's own answer, cached by status().
+native.setTier('free')
+assert.equal(native.tier(), 'free')
+assert.equal(native.worthTrying('anything'), false, 'a free account is never asked natively')
+assert.equal((await live.stream(spotify)).url, 'https://example.test/matched.mp3', 'and the queue goes straight to matched audio')
+native.setTier('premium')
+assert.equal(native.worthTrying('anything'), true, 'a premium account is asked again')
+native.setTier('unknown')
+assert.equal(native.worthTrying('anything'), true, '"the app did not say" still tries')
+native.setTier('unknown')
+
+// The first failure asks the app what the account is, so the rest of the queue never waits on a
+// route that cannot answer. The stub answers with a free account.
+let tierAsks = 0
+imports['./extension'].extensionCall = async (name) => {
+  if (name === 'sp-native') {
+    tierAsks++
+    return { enabled: true, tier: 'free', signedIn: true }
+  }
+  throw new Error(name)
+}
+native.setTier('unknown')
+native.noteFailure('a-track-that-failed')
+await new Promise((resolve) => setTimeout(resolve, 0))
+assert.equal(tierAsks, 1, 'one failure asks the app about the account')
+assert.equal(native.tier(), 'free', 'and the answer is remembered')
+assert.equal(native.worthTrying('the-next-track'), false, 'so the rest of the queue goes straight to matched audio')
+native.noteFailure('another-track')
+await new Promise((resolve) => setTimeout(resolve, 0))
+assert.equal(tierAsks, 1, 'and it is not asked again')
+delete imports['./extension'].extensionCall
+native.setTier('unknown')
+
+// One failure the app actually reported: the queue stops asking for that track, and only that one.
+native.noteFailure(id)
+assert.equal(native.worthTrying(id), false, 'a track the app could not play is not asked for again')
+assert.equal(native.worthTrying('some-other-track'), true, 'and the rest of the queue is untouched')
+native.forget(id)
+
 desktop = false
 assert.equal((await live.stream(spotify)).url, 'https://example.test/matched.mp3', 'the browser keeps the audio path it always had')
-console.log('Desktop Spotify routing: loopback stream, matched-audio fallback, failed track, listener switch, browser path passed')
+console.log('Desktop Spotify routing: loopback stream, matched-audio fallback, failed track, free account, listener switch, browser path passed')
 
 
 // SoundCloud can retire a rendition or return a preview alongside a full stream.

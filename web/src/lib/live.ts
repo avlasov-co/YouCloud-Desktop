@@ -304,7 +304,9 @@ export async function stream(t: Track): Promise<Stream | null> {
     // The app decrypts Spotify's own file and serves it from its loopback. Where it cannot — a free
     // account has no stream an app may play, or Spotify has no file this webview plays — the sound
     // matched through the other services is tried next, exactly as before the built-in client.
-    if (spotifyNative.enabled() && !spotifyNative.tried(id)) {
+    // A known free account goes straight to the matcher: asking would only cost the listener a
+    // stall at the start of every track.
+    if (spotifyNative.worthTrying(id)) {
       return { url: `${proxyBase()}/sp/${id}`, hls: false, next: () => spotify.stream(t) }
     }
     return spotify.stream(t)
