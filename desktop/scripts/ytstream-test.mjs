@@ -62,7 +62,23 @@ const discord = net.createServer((s) => {
 await new Promise((r) => discord.listen(PIPE, r))
 
 // Not spawnSync: the stand-in Discord lives in this process's event loop and must keep answering.
-const child = spawn(path.join(here, 'selftest.sh'), ['ytstream'], {
+// Windows cannot run a shell script by naming it — spawning one answers EFTYPE — so there the
+// script's own interpreter is named instead. Git for Windows ships both, and the CI step runs in
+// bash anyway; neither is assumed to be there, because a missing one is worth saying out loud.
+const selftest = path.join(here, 'selftest.sh')
+const sh = (() => {
+  if (!win) return null
+  for (const name of ['sh', 'bash']) {
+    try {
+      execFileSync('where', [name], { stdio: 'ignore' })
+      return name
+    } catch {
+      // Not on PATH under this name; the next one, or the message below.
+    }
+  }
+  throw new Error('ytstream-test: no sh or bash on PATH to run selftest.sh with')
+})()
+const child = spawn(sh ?? selftest, sh ? [selftest, 'ytstream'] : ['ytstream'], {
   stdio: ['ignore', 'pipe', 'pipe'],
   env: {
     ...process.env,
