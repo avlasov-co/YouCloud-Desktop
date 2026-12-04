@@ -283,3 +283,48 @@ Executed for this batch: `npm run check` (0 errors), all 15 `test:regressions` s
 Still not executed here: how long a real track actually takes to start on a real account, which is
 the whole point of the change and can only be measured by the listener. The ranking is unchanged, so
 choosing SoundCloud as the primary source in **Settings → Spotify audio** remains the other lever.
+
+### Windows and Linux build on CI, 2026-12-04
+
+The desktop workflow had never produced a Windows or Linux installer: every run had lost at least one
+job, and the release job had never run at all. Four separate causes, each found in a runner log rather
+than guessed at.
+
+**x86_64 Linux filled the disk.** The job failed inside the webview spike with no log to read, and the
+job's own annotation was the runner's `IOException: No space left on device` while writing its worker
+log — the spike did not fail, the disk ran out under it. Most of the cost was ours: `cargo test`
+leaves about 18 GB of debug objects in `desktop/src-tauri/target`, and nothing later in the job reads
+them (the spike builds into `desktop/spike/target`, the installers into `target/<triple>/release`).
+The workflow now drops the test build once the tests are done, prunes Docker images on Linux, and
+prints `df` around both so a future disk failure reads as a disk failure instead of a product
+failure.
+
+**Two Windows self-tests imported a path as a module.** `ytstream-test.mjs` spawned `selftest.sh`
+directly (`EFTYPE`), and `sidecars-test.mjs` did `await import(path.join(here, …))`, which on Windows
+is `D:\a\…` — the ESM loader reads that as the `d:` scheme and refuses it with
+`ERR_UNSUPPORTED_ESM_URL_SCHEME`. A bare path is not a module specifier: the first goes through `sh`,
+the second through `pathToFileURL`.
+
+**A browser test raced vite's first compile.** The Sound card test failed on Windows with the locator
+already resolved as visible: the dev server was still transforming the settings route when the 30 s
+wait ran out. The browser tests that navigate to a route now share `web/scripts/vite-page.mjs`, which
+warms the entry and the pages before the browser starts, so a timeout means a broken page rather than
+a slow first build.
+
+**The last Windows step used the wrong `timeout`.** It ran the installed app under a bare
+`timeout 320`, and the `timeout.exe` Git-Bash finds on Windows waits for a keystroke instead of for
+the command — the very trap `desktop/scripts/timeout.sh` was written for. The step now uses that
+supervisor and has its own `timeout-minutes`, so a mistake in the supervisor cannot hold a job open.
+
+Also from this pass: the spike needed `icons/icon.ico` to build on Windows at all, and the workflow's
+concurrency group now separates a push from a dispatch, because a push that raced a release dispatch
+used to take half the matrix down with it.
+
+macOS is the one platform CI could not build here: the job was cancelled by GitHub itself — "The job
+was not acquired by Runner of type hosted even after multiple attempts", alongside a notice about
+macOS arm64 capacity. That is a runner-side shortage, not a failure of the app, and it is retried.
+
+What CI proves, and what it does not: a green job means the installers built, the spike's gating
+checks passed in that OS's real webview, the self-tests passed in the built app, and on Windows the
+installed app started with no console window. It does not mean a listener has played anything on that
+OS — signing in, real streams, and real lossless files still need a person at a real machine.
