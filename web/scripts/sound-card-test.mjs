@@ -1,25 +1,14 @@
 import assert from 'node:assert/strict'
-import { fileURLToPath } from 'node:url'
 import { launchChromium } from './browser.mjs'
-import { svelte } from '@sveltejs/vite-plugin-svelte'
-import { createServer } from 'vite'
+import { startPageServer } from './vite-page.mjs'
 
 // The Sound card in a real browser: the equalizer, the crossfade picker and the sleep timer render,
 // answer to a click, and leave the same marks in storage that the modules read back. A unit test can
 // check the maths; only a browser checks that the card is wired to it.
 
-const server = await createServer({
-  configFile: false,
-  root: fileURLToPath(new URL('..', import.meta.url)),
-  plugins: [svelte()],
-  logLevel: 'error',
-  server: { host: '127.0.0.1', port: 0 },
-})
+const { server, origin } = await startPageServer()
 let browser
 try {
-  await server.listen()
-  const address = server.httpServer.address()
-  assert.ok(address && typeof address === 'object')
   browser = await launchChromium()
   if (!browser) {
     console.log('Sound card: skipped — no Chromium found (set CHROMIUM to a browser to run it)')
@@ -29,7 +18,7 @@ try {
   await page.route('**/x/**', (route) => route.fulfill({ status: 503, body: 'No live service calls in this test' }))
   // The labels are the app's own Russian strings; pinned so the test does not follow the runner's locale.
   await page.addInitScript(() => localStorage.setItem('yc.lang', 'ru'))
-  await page.goto(`http://127.0.0.1:${address.port}/#/settings`)
+  await page.goto(`${origin}/#/settings`)
   await page.waitForSelector('text=Эквалайзер', { timeout: 30_000 })
 
   // Ten bands, each with a slider, and the preset row.

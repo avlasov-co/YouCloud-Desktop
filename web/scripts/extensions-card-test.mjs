@@ -1,25 +1,14 @@
 import assert from 'node:assert/strict'
-import { fileURLToPath } from 'node:url'
 import { launchChromium } from './browser.mjs'
-import { svelte } from '@sveltejs/vite-plugin-svelte'
-import { createServer } from 'vite'
+import { startPageServer } from './vite-page.mjs'
 
 // The Spicetify card in a real browser, talking to a stand-in app over the same bridge the desktop
 // app uses: what is installed, what could not run, and what the marketplace returned. Only a browser
 // checks that the card is wired to the calls at all, and that an extension really lands in the page.
 
-const server = await createServer({
-  configFile: false,
-  root: fileURLToPath(new URL('..', import.meta.url)),
-  plugins: [svelte()],
-  logLevel: 'error',
-  server: { host: '127.0.0.1', port: 0 },
-})
+const { server, origin } = await startPageServer()
 let browser
 try {
-  await server.listen()
-  const address = server.httpServer.address()
-  assert.ok(address && typeof address === 'object')
   browser = await launchChromium()
   if (!browser) {
     console.log('Extensions card: skipped — no Chromium found (set CHROMIUM to a browser to run it)')
@@ -78,7 +67,7 @@ try {
     })
   })
 
-  await page.goto(`http://127.0.0.1:${address.port}/#/settings`)
+  await page.goto(`${origin}/#/settings`)
   await page.waitForSelector('text=Расширения Spicetify', { timeout: 30_000 })
 
   // The card asks, and shows what the app said. The heading appears before the bridge has finished
