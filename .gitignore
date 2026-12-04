@@ -32,3 +32,6 @@ Thumbs.db
 
 # Python caches of tools/
 __pycache__/
+
+# Source packages written by scripts/source-zip.sh.
+/dist/

@@ -53,6 +53,10 @@ jobs:
           sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev \
             gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav \
             xvfb dbus-x11 ffmpeg
+          # What a headless Chromium needs to start (the browser tests below).
+          sudo apt-get install -y libnss3 libnspr4 libatk1.0-0t64 libatk-bridge2.0-0t64 \
+            libcups2t64 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 \
+            libxrandr2 libgbm1 libpango-1.0-0 libcairo2 libasound2t64
 
       - name: ffmpeg for the spike's fixtures
         if: runner.os != 'Linux'
@@ -68,6 +72,16 @@ jobs:
         run: |
           npm --prefix web run check
           npm --prefix web run test:regressions
+
+      # The equalizer and the Sound card are checked against a real Web Audio and a real rendered
+      # page, so they need a browser: playwright-core ships none. The tests find one on their own
+      # (web/scripts/browser.mjs) and skip themselves where none exists.
+      - name: Browser tests (equalizer DSP, Sound card)
+        working-directory: web
+        run: |
+          npx playwright-core install chromium
+          npm run test:eq
+          npm run test:sound
 
       - name: Helper tests
         working-directory: web/helper

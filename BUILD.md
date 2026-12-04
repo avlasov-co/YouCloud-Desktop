@@ -12,6 +12,23 @@ rustc --version
 cargo --version
 ```
 
+## One command per platform
+
+`scripts/` holds a script per platform that does the checks, the sidecar and the installer in one go, and says what is missing instead of failing halfway through. Run them from the source folder.
+
+```bash
+./scripts/build-macos.sh --install                   # .app and .dmg, then copy to /Applications
+./scripts/build-linux.sh --system-deps --install     # apt dependencies, .deb, then install it
+```
+
+```powershell
+.\scripts\build-windows.ps1 -Install                 # checks, sidecar, NSIS installer, then install it
+```
+
+Each takes `--help` (PowerShell: read the comment at the top of the file), and each can skip the test suites so a rebuild is quick. The sections below spell out the same steps one at a time, which is what to follow when a script is not available or a single step has to be done separately.
+
+To hand the source to someone else, `./scripts/source-zip.sh` writes the source ZIP described above from what git has committed (`--dirty` includes uncommitted work).
+
 ## Windows x64
 
 Install [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with **Desktop development with C++** and a Windows SDK. Install the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) if Windows does not already have it. Use x64 Node.js and the Rust MSVC toolchain. Run in PowerShell from the source folder.
@@ -74,16 +91,21 @@ Open **Settings → Services** and sign in to each provider with your own accoun
 | SoundCloud | Sign in, open a track, and play the audio or preview SoundCloud makes available to your account. Availability depends on the track, region, and entitlement. |
 | YouTube Music | Sign in and try a track your account can play. The packaged helper can fetch its playback dependencies on first use, which requires network access. The service can restrict individual tracks or sessions. |
 | Yandex Music | Sign in and play tracks available to your account and region. |
-| Spotify | Sign in to browse the catalog and library. For full audio, connect [Spotify Soloist](https://developer.spotify.com/documentation/soloist) as described below. Full Spotify Free playback directly inside YouCloud without Soloist remains unavailable. |
-| Apple Music | Sign in to browse the catalog and library. Apple Music playback, including lossless playback on Windows and Linux, remains unavailable in this build. |
+| Spotify | Sign in to browse the catalog and library. Spotify Premium accounts play Spotify's own audio inside the app, with no separate player and no second window. Free accounts keep the previous route: the same recording matched in YouTube Music, Yandex Music or SoundCloud. See **Spotify audio inside the app** below. |
+| Apple Music | Sign in to browse the catalog and library. Apple Music playback, including lossless playback on Windows and Linux, remains unavailable in this build. See [Apple Music lossless on Windows and Linux](docs/superpowers/plans/2026-12-03-apple-music-lossless.md) for what is reachable and what FairPlay blocks. |
 
-### Spotify audio via Soloist
+### Spotify audio inside the app
 
-1. Get the [Soloist build for your platform](https://developer.spotify.com/documentation/soloist/reference/downloads-and-updates) and put the executable on `PATH`. On macOS and Linux, YouCloud also checks `~/.local/bin`.
-2. Obtain your own Soloist API key from Spotify. Spotify requires an eligible Premium account to set it up. In YouCloud, open **Settings → Library → Spotify audio**, enter the key and click **Save and start**.
-3. Use Spotify’s device picker to connect to **YouCloud**. Both Free and Premium accounts can connect to an already configured Soloist device, subject to Spotify’s account entitlements. This ZIP does not distribute Spotify’s executable or an API key. [Spotify’s Soloist setup and account requirements](https://developer.spotify.com/blog/2026-08-13-introducing-spotify-soloist)
+Spotify's web player audio is Widevine, and the old key-fetch endpoints answer 404 (`desktop/spike/spotify-wire.mjs` records Spotify's own answers). The protocol that still serves plain audio is the legacy access point, which the bundled librespot client speaks, and it accepts the token this app already mints from the listener's own `sp_dc`. Nothing else has to be installed or configured: sign in to Spotify in **Settings → Services** and play.
 
-If you already run your own Soloist with its WebSocket listening on a loopback port, enter that port in **Spotify audio** and select **Connect**. Leave the port blank to reconnect an existing managed setup.
+Two guards are built in:
+
+- **Free accounts are never connected to an access point.** Spotify refuses the legacy protocol to them, and the client library reacts by ending the process, which would take the app with it. The tier is read from Spotify's own account record first, and the access point is contacted only when it reports a streaming subscription. Free accounts therefore keep the matched-audio route.
+- **Decryption never blocks the webview.** A track is fetched and decrypted on a worker thread and cached, so a seek or a replay is a byte range into a local file.
+
+Set `YOUCLOUD_SP_NATIVE=0` in the environment to switch the built-in client off and force the matched-audio route for every account. The player badge shows which source is actually playing.
+
+Stream quality, Free account restrictions and ads still need a live account test on each platform. Distribution of this route also depends on Spotify's terms for a multi-service app.
 
 ## Build checks and source layout
 
