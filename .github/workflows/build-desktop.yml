@@ -144,6 +144,20 @@ jobs:
           node scripts/build-sidecars.mjs --target ${{ matrix.target }}
           npx tauri build --config src-tauri/tauri.bundle.json --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
 
+      # Straight after the build, before anything else can fail: a Windows job once passed its
+      # installers and then hung on the step below, and because the upload came last the whole job
+      # had no artifact to show for it. The installers are the product; a later check is not worth
+      # losing them.
+      - uses: actions/upload-artifact@v5
+        with:
+          name: youcloud-desktop-${{ matrix.target }}
+          path: |
+            desktop/src-tauri/target/${{ matrix.target }}/release/bundle/deb/*.deb
+            desktop/src-tauri/target/${{ matrix.target }}/release/bundle/rpm/*.rpm
+            desktop/src-tauri/target/${{ matrix.target }}/release/bundle/nsis/*.exe
+            desktop/src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+
       # The installed release build, as a listener gets it: no console window may appear at start,
       # while YouTube plays (helper → yt-dlp → JavaScript runtime) or after the helper restarts.
       # Only a release build shows this (a debug build has a console the helper silently shares).
@@ -166,16 +180,6 @@ jobs:
           YOUCLOUD_SELFTEST="$(cygpath -w "$PWD/desktop/selftest/helper-console.js")" \
           YOUCLOUD_SELFTEST_TIMEOUT=300 \
             desktop/scripts/timeout.sh 320 "$app"
-
-      - uses: actions/upload-artifact@v5
-        with:
-          name: youcloud-desktop-${{ matrix.target }}
-          path: |
-            desktop/src-tauri/target/${{ matrix.target }}/release/bundle/deb/*.deb
-            desktop/src-tauri/target/${{ matrix.target }}/release/bundle/rpm/*.rpm
-            desktop/src-tauri/target/${{ matrix.target }}/release/bundle/nsis/*.exe
-            desktop/src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg
-          if-no-files-found: error
 
   release:
     # A tag publishes itself; a manual run publishes into whatever release it was pointed at, so a
