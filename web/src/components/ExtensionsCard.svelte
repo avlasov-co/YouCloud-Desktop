@@ -5,8 +5,10 @@
   // The honest part: these are third-party scripts written for Spotify's own client, and only the
   // ones that stick to the parts of Spicetify this app can answer will do anything. The card says so,
   // and names the ones that could not run, rather than listing them as installed and dead.
+  import { onDestroy } from 'svelte'
   import { tr } from '../lib/i18n.svelte'
   import { toast } from '../lib/toast.svelte'
+  import { onExtension } from '../lib/extension'
   import { browse, ensureLoaded, install, list, remove, results, setEnabled, type ExtensionItem } from '../lib/extensions'
 
   let items = $state<ExtensionItem[]>([])
@@ -29,6 +31,11 @@
     broken = r.broken
   }
   void refresh()
+
+  // The app can say hello after the card has already asked, on a machine that is still starting.
+  // Asking again then is what keeps the card from sitting empty for a session that does have
+  // extensions installed.
+  onDestroy(onExtension(() => void refresh()))
 
   async function toggle(item: ExtensionItem, on: boolean) {
     await setEnabled(item.folder, on)

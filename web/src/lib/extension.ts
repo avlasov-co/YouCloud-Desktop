@@ -79,14 +79,26 @@ const post = (data: object) => window.postMessage({ yc: 'page', ...data }, locat
 
 let detection: Promise<string | null> | null = null
 
+// How long a hello is worth waiting for. Where the app has already marked the page it is on its way
+// for certain — the marker is written by the app itself before the bridge answers — so it is waited
+// for properly; anywhere else a moment is the whole ask, since nothing may be assumed to answer.
+const HELLO_WAIT = 400
+const HELLO_WAIT_MARKED = 5_000
+
 /** The extension's version, or null without it; asked once, answered within a moment. */
 export function extension(): Promise<string | null> {
   if (version) return Promise.resolve(version)
   detection ??= new Promise((resolve) => {
-    const done = () => resolve(version)
+    const done = () => {
+      // A "no extension" answer belongs to this attempt only. The hello can arrive after the wait
+      // on a machine that is still starting, and caching the absence would leave the page deaf to
+      // its own app for the rest of the session — every bridge call would then fail the same way.
+      if (!version) detection = null
+      resolve(version)
+    }
     helloWaiters.push(done)
     post({ kind: 'ping' })
-    setTimeout(done, 400)
+    setTimeout(done, desktopHost() ? HELLO_WAIT_MARKED : HELLO_WAIT)
   })
   return detection
 }

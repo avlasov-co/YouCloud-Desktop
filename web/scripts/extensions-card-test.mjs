@@ -55,7 +55,12 @@ try {
       const data = event.data
       if (!data || data.yc !== 'page') return
       if (data.kind === 'ping') {
-        window.postMessage({ yc: 'ext', kind: 'hello', version: '0.13.0', host: 'desktop', capabilities: ['sc-page-writes', 'sp-login'], proxyBase: BASE }, location.origin)
+        // The app on a runner that is still starting answers the handshake late. It used to be
+        // waited for only a moment, and the missed answer was remembered for the whole page, so the
+        // card never asked anything at all. Held up past that moment, this reproduces it.
+        setTimeout(() => {
+          window.postMessage({ yc: 'ext', kind: 'hello', version: '0.13.0', host: 'desktop', capabilities: ['sc-page-writes', 'sp-login'], proxyBase: BASE }, location.origin)
+        }, 900)
         return
       }
       if (data.kind !== 'call' || !String(data.name).startsWith('sp-ext')) return

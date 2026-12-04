@@ -65,6 +65,31 @@ fn ids_are_stable_and_per_path() {
 }
 
 #[test]
+fn one_file_has_one_id_however_its_path_is_spelled() {
+    assert_eq!(track_id(Path::new("/music/a.mp3")), track_id(Path::new("/music/a.mp3")));
+    assert_ne!(track_id(Path::new("/music/a.mp3")), track_id(Path::new("/music/b.mp3")));
+}
+
+#[cfg(windows)]
+#[test]
+fn a_windows_path_keeps_its_id_whatever_spelling_it_arrives_in() {
+    // Windows says `\` where a hand-joined path says `/`, and does not care which letters are
+    // upper case. Both spellings are the same file, so they must not become two library entries —
+    // which is what happened when the id was hashed from the raw bytes.
+    let a = track_id(Path::new(r"C:\music\Band\01.wav"));
+    assert_eq!(a, track_id(Path::new(r"C:/music/Band/01.wav")), "a separator must not make a second track");
+    assert_eq!(a, track_id(Path::new(r"C:\MUSIC\band\01.wav")), "case must not make a second track");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_backslash_is_part_of_a_name_on_unix() {
+    // The reverse half: on a system that allows `\` in a name, two names differing by one are two
+    // files, and must not be folded together the way Windows paths are.
+    assert_ne!(track_id(Path::new("/music/a\\b.mp3")), track_id(Path::new("/music/a/b.mp3")));
+}
+
+#[test]
 fn unchanged_files_come_from_the_cache() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("a.wav");

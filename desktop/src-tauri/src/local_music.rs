@@ -71,11 +71,25 @@ pub struct LocalTrack {
 /// [path]'s id: FNV-1a 64 of its bytes, the same every run.
 pub fn track_id(path: &Path) -> String {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for b in path.as_os_str().as_encoded_bytes() {
+    for b in id_key(path).as_bytes() {
         h ^= u64::from(*b);
         h = h.wrapping_mul(0x0100_0000_01b3);
     }
     format!("lo:t:{h:016x}")
+}
+
+/// The bytes a track's id is hashed from. One file must keep one id however its path was spelled:
+/// a folder added as `C:\music` and one added as `C:/music` are the same folder to Windows, and a
+/// path built by joining says `/` where the one from `read_dir` says `\`. Hashed raw, the same
+/// track gets two ids and stops recognising its own library entry, its cover and its cache.
+/// Windows neither distinguishes separators nor case, so both are settled here.
+fn id_key(path: &Path) -> String {
+    let raw = path.to_string_lossy();
+    if cfg!(windows) {
+        raw.replace('\\', "/").to_lowercase()
+    } else {
+        raw.into_owned()
+    }
 }
 
 fn is_audio(path: &Path) -> bool {
