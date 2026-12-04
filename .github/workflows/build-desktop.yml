@@ -5,6 +5,11 @@ name: Build desktop
 # them to a GitHub release.
 on:
   workflow_dispatch:
+    inputs:
+      release:
+        description: Release to publish the builds into, for example v0.1.0. Empty builds without publishing.
+        required: false
+        type: string
   push:
     branches: ["**"]
     tags: ["desktop-v*"]
@@ -143,7 +148,9 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: startsWith(github.ref, 'refs/tags/desktop-v')
+    # A tag publishes itself; a manual run publishes into whatever release it was pointed at, so a
+    # build can be re-published without moving an immutable tag.
+    if: startsWith(github.ref, 'refs/tags/desktop-v') || inputs.release
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -156,7 +163,7 @@ jobs:
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ inputs.release || github.ref_name }}
         run: |
           # desktop-v0.1.0 publishes into release v0.1.0, so one release carries every platform
           # rather than one per OS: a listener looking for the app should not have to know which
