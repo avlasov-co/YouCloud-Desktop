@@ -9,7 +9,7 @@ if [ "$(uname -s)" = Linux ] && [ -z "$DISPLAY" ]; then run="dbus-run-session --
 profile="$(mktemp -d)"
 start=$(date +%s)
 # The self-test never reports done: the app has to end by itself; 60 s means it lingered.
-if YOUCLOUD_PROFILE="$profile" YOUCLOUD_SELFTEST="$here/selftest/close.js" YOUCLOUD_SELFTEST_FIXTURES=1 timeout 60 $run >/dev/null 2>&1; then
+if YOUCLOUD_PROFILE="$profile" YOUCLOUD_SELFTEST="$here/selftest/close.js" YOUCLOUD_SELFTEST_FIXTURES=1 "$here/scripts/timeout.sh" 60 $run >/dev/null 2>&1; then
   echo "PASS app quit $(( $(date +%s) - start )) s after start, main window closed with a hidden window open"
 else
   code=$?

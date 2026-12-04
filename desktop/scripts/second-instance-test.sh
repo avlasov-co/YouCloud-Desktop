@@ -12,7 +12,7 @@ YOUCLOUD_PROFILE="$profile" "$app" > "$log" 2>&1 &
 first=$!
 sleep 8
 start=$(date +%s)
-if ! YOUCLOUD_PROFILE="$profile" timeout 5 "$app" > /dev/null 2>&1; then
+if ! YOUCLOUD_PROFILE="$profile" "$here/scripts/timeout.sh" 5 "$app" > /dev/null 2>&1; then
   echo "FAIL second instance did not exit 0 within 5 s"; kill $first 2>/dev/null; exit 1
 fi
 sleep 1
