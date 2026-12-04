@@ -651,6 +651,18 @@ export const EN: Record<string, string> = {
   'Spotify не нашёл исполнителя': "Spotify didn't find that artist",
   'Spotify не нашёл источник звука для «%s»': 'No audio source found for "%s" from Spotify',
   'Не удалось включить трек Spotify': "Couldn't play the Spotify track",
+  'Расширения Spicetify': 'Spicetify extensions',
+  'Работают не все: расширение должно пользоваться тем, что умеет это приложение, а не интерфейсом Spotify.': "Not all of them work: an extension has to use what this app provides, not Spotify's interface.",
+  'Маркетплейс': 'Marketplace',
+  'Поиск по GitHub': 'Search GitHub',
+  'Найти': 'Search',
+  'Установить': 'Install',
+  'Пока ничего не установлено.': 'Nothing installed yet.',
+  'Не удалось установить расширение': "Couldn't install the extension",
+  'Расширение установлено: %s': 'Extension installed: %s',
+  'загружено': 'loaded',
+  'Ищется по тегу %s; устанавливается только то, что названо в манифесте.': 'Searches GitHub for the %s tag; only the files named in a manifest are installed.',
+  'нужен интерфейс Spotify (%s)': "needs Spotify's own interface (%s)",
 }
 
 /** Counted words: the Russian "one" form → English singular and plural. */

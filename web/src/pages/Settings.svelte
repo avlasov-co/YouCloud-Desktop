@@ -26,6 +26,7 @@
   import Icon from '../components/Icon.svelte'
   import PageHeader from '../components/PageHeader.svelte'
   import ServiceGlyph from '../components/ServiceGlyph.svelte'
+  import ExtensionsCard from '../components/ExtensionsCard.svelte'
   import SoundCard from '../components/SoundCard.svelte'
   import Switch from '../components/Switch.svelte'
 
@@ -337,6 +338,9 @@
   </section>
 
   <SoundCard />
+  {#if desktopHost()}
+    <ExtensionsCard />
+  {/if}
 
   <section class="card glass rise">
     <h2 class="headline title">{tr('Оформление')}</h2>

@@ -42,6 +42,19 @@ multi-service app.
 
 Apple Music catalog browsing and sign-in remain available. Apple Music playback on Windows and Linux requires a supported provider path that can verify lossless. The desktop player shows an availability error when you select an Apple Music track.
 
+## Spicetify extensions
+
+Settings offers a card that installs extensions written for Spicetify, the Spotify client mod, from
+GitHub: repositories carrying the `spicetify-extension` topic, each read through its `manifest.json`
+— the same index Spicetify's own marketplace uses. `src/extensions.rs` owns the folder, the
+manifest, and the two hosts that are ever contacted; `web/src/lib/extensions.ts` runs what is
+switched on, and `web/src/lib/spicetify.ts` is the API it runs against: playback, metadata, the
+ticker, notifications, CSS and Web API calls, over this app's player.
+
+Extensions that reach into Spotify's DOM or panels cannot work here and are reported as such rather
+than loaded dead. Nothing is fetched or run without the listener asking for that extension by name.
+
+
 ## Build
 
 See the [desktop build and service setup guide](../BUILD.md) for Windows, Linux and macOS commands.

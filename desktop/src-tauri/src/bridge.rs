@@ -413,6 +413,9 @@ pub async fn yc_call(app: AppHandle, name: String, args: Option<Value>) -> Resul
         });
         return Ok(Answer::value(status));
     }
+    if let Some(answer) = crate::extensions::call(&app, &name, args.as_ref()).await {
+        return Ok(answer);
+    }
     Ok(match name.as_str() {
         "yt-cookies" => {
             let mut names: Vec<String> = Vec::new();

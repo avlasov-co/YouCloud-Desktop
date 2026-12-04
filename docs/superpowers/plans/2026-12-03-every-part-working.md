@@ -190,3 +190,42 @@ workspace), a Linux or Windows build (the paired Linux host was unreachable, so
 `scripts/build-linux.sh` and `scripts/build-windows.ps1` are written and syntax-checked but have not
 been run on their own OS), real-device playback of a decoded 24-bit file on each OS, and everything
 in M1, M2, M4 and M5.
+
+### Free accounts and Spicetify extensions, 2026-12-04
+
+Two things changed after that.
+
+**A free Spotify account no longer stalls the queue.** The built-in client already refused a free
+account before contacting an access point, but nothing on the web side ever learned: every track of
+a free account asked the doomed route once and waited. `spotifyNative.markFailed` had no caller at
+all. Now a native failure marks that track (`state.svelte.ts`, `recover`), the first failure also
+asks the app for the account tier and caches it, and `live.stream` asks `spotifyNative.worthTrying`
+so a known free account goes straight to the matched audio. Covered by
+`web/scripts/desktop-provider-test.mjs`.
+
+**Spicetify extensions load in the app.** `desktop/src-tauri/src/extensions.rs` owns the folder,
+the manifest, and the marketplace (GitHub's `spicetify-extension` topic, the same index Spicetify's
+own marketplace reads); `web/src/lib/spicetify.ts` is a real subset of the Spicetify API over this
+app's player; `web/src/lib/extensions.ts` runs what is switched on and names what cannot run;
+`ExtensionsCard.svelte` is the listener's side. Tests: `desktop/src-tauri/tests/extensions.rs`
+(nine cases: folder and path rejection, manifest parsing, the enable/disable round trip, install
+atomicity) and two new web suites, `spicetify-test.mjs` (the API surface in a sandbox) and
+`extensions-card-test.mjs` (the card against a stand-in app over the real bridge).
+
+Writing those tests found five bugs that would have shipped: the manifest parsed by `list()` was
+thrown away, so no extension could ever find its script; `Tags` was an untagged enum with a unit
+variant first, which matches anything, so tags never parsed; `.` and `..` passed `split_repo` and
+would have gone into a URL; a rejected install left a half-written folder behind; and
+`getProgress`/`getDuration` returned seconds where Spicetify's contract is milliseconds, which
+would have made every clock in every extension read wrong. The loader also read `mainSource` from
+the call that does not return it, and the card read results before the startup load had finished.
+
+Executed for this batch: `cargo test --locked` (71 tests, 9 new), `cargo clippy --all-targets` (the
+same four pre-existing warnings, none in the new files), `npm run check` (0 errors), all 17
+`test:regressions` suites, `test:eq` and `test:sound`, and `go test ./...`.
+
+Still not executed here, and it cannot be from this workspace: playing anything with a real Spotify
+account, free or premium (no account, and no way to sign in from here); installing a real extension
+from the marketplace, which needs network access from the app itself; and whether a given third-party
+extension works, which depends entirely on which parts of Spicetify it uses. The card reports an
+extension it cannot run instead of pretending; that report is the honest boundary.

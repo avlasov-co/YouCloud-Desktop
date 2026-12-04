@@ -107,6 +107,32 @@ Set `YOUCLOUD_SP_NATIVE=0` in the environment to switch the built-in client off 
 
 Stream quality, Free account restrictions and ads still need a live account test on each platform. Distribution of this route also depends on Spotify's terms for a multi-service app.
 
+### Spicetify extensions
+
+The desktop app can load extensions written for [Spicetify](https://spicetify.app), the Spotify
+client mod, from **Settings → Spicetify extensions**. The marketplace is GitHub itself: the app
+searches repositories carrying the `spicetify-extension` topic and reads each `manifest.json`, the
+same index Spicetify's own marketplace uses, so any repository tagged that way appears without this
+app knowing about it. Installing fetches only the files the manifest names (`main`, `usercss`,
+`include`), from `api.github.com` and `raw.githubusercontent.com` and nowhere else, with redirects
+refused so an allowlisted host cannot hand off to one that is not.
+
+What runs is a real subset of the Spicetify API over this app's own player
+(`web/src/lib/spicetify.ts`): playback state and controls, track metadata, the ticker,
+notifications, stylesheets, and Web API calls through the app's relay. An extension that reacts to
+the track, drives playback, or restyles the page will work. An extension that reaches into
+Spotify's DOM, its right-hand panel, or its React components cannot — this is a different program
+with a different interface — so those are detected at load and named in Settings rather than loaded
+and left silently dead. `Spicetify.CosmosAsync` is Spotify-internal and says so instead of
+returning an empty object.
+
+Extensions are third-party code running with this app's privileges. Nothing is fetched or run
+unless the listener asked for that extension by name, the folder is scanned rather than watched,
+and each extension can be switched off or removed from the card. The folder is
+`extensions` beside the app's other configuration; `disabled.json` there records what was switched
+off. Set `localStorage['yc.ext.off']` to a comma-separated list of folder names to keep specific
+extensions from running without removing them.
+
 ## Build checks and source layout
 
 After installing dependencies, run the web checks from the same source folder. The Rust tests need the built frontend. On Linux and macOS, the included self-tests can also exercise the compiled app with local fixtures.

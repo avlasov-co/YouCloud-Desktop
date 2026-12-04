@@ -33,6 +33,8 @@ pub struct AppState {
     pub apple: AppleMusic,
     pub local: Arc<crate::local_music::Library>,
     pub spotify: Arc<crate::spotify_audio::Spotify>,
+    /// Spicetify extensions the listener put in the config folder, or installed from Settings.
+    pub extensions: Arc<crate::extensions::Extensions>,
 }
 
 /// Where the webviews keep their data: YOUCLOUD_PROFILE (tests), else Tauri's default. Every
@@ -126,7 +128,12 @@ pub fn run() {
                 // MusicKit's sign-in page is served by the loopback (apple_music::AUTH_PAGE).
                 Services { am_auth: format!("{}/am/auth", loopback.base).parse().ok(), ..Services::real() }
             };
-            app.manage(AppState { relay, loopback, bridge: Bridge::default(), logins, services, sc_pages: ScPages::default(), helper: Helper::bundled(), apple: AppleMusic::default(), local: local.clone(), spotify });
+            // Spicetify extensions live under the config folder too, and are only ever read from
+            // there: nothing is fetched until the listener asks for an extension by name.
+            let extensions = Arc::new(crate::extensions::Extensions::new(
+                data_dir().or_else(|| app.path().app_config_dir().ok()).unwrap_or_else(std::env::temp_dir).join("extensions"),
+            ));
+            app.manage(AppState { relay, loopback, bridge: Bridge::default(), logins, services, sc_pages: ScPages::default(), helper: Helper::bundled(), apple: AppleMusic::default(), local: local.clone(), spotify, extensions });
             // Files may have changed while the app was closed: the index catches up quietly.
             tauri::async_runtime::spawn(async move {
                 local.rescan().await;

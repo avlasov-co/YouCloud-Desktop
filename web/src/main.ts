@@ -1,6 +1,8 @@
 import { mount } from 'svelte'
 import './app.css'
 import App from './App.svelte'
+import { desktopHost } from './lib/extension'
+import { load as loadExtensions } from './lib/extensions'
 import { installShapes } from './lib/shapes'
 // Ready for a Yandex token the extension holds, even before any page asks for a login.
 import './lib/login'
@@ -13,3 +15,7 @@ import './lib/presence.svelte'
 installShapes()
 
 mount(App, { target: document.getElementById('app')! })
+
+// Spicetify extensions the listener installed, after the app is up: they read the player's state,
+// and a failure is shown in Settings rather than holding up the first paint.
+if (desktopHost()) void loadExtensions()

@@ -4,6 +4,7 @@ pub mod audio_decode;
 pub mod apple_music;
 pub mod bridge;
 pub mod cookies;
+pub mod extensions;
 pub mod helper;
 pub mod local_music;
 pub mod loopback;
