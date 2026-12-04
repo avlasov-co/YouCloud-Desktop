@@ -76,10 +76,19 @@ try {
   await page.goto(`http://127.0.0.1:${address.port}/#/settings`)
   await page.waitForSelector('text=Расширения Spicetify', { timeout: 30_000 })
 
-  // The card asks, and shows what the app said.
-  const calls = await page.evaluate(() => window.__ycCalls)
-  assert.ok(calls.includes('sp-ext-list'), 'the card asks what is installed')
-  assert.ok(calls.includes('sp-ext-enabled'), 'and asks for the sources it needs to run them')
+  // The card asks, and shows what the app said. The heading appears before the bridge has finished
+  // its handshake, so the calls are waited for rather than read once: on a runner slower than this
+  // machine the read used to land first and the card looked never to have asked at all. The calls
+  // seen are said out loud on failure, because "it did not ask" is not actionable on its own.
+  const asked = async () => await page.evaluate(() => [...window.__ycCalls])
+  const wants = ['sp-ext-list', 'sp-ext-enabled']
+  let calls = await asked()
+  for (let waited = 0; !wants.every((w) => calls.includes(w)) && waited < 30_000; waited += 250) {
+    await new Promise((done) => setTimeout(done, 250))
+    calls = await asked()
+  }
+  assert.ok(calls.includes('sp-ext-list'), `the card asks what is installed (it sent: ${calls.join(', ') || 'nothing'})`)
+  assert.ok(calls.includes('sp-ext-enabled'), `and asks for the sources it needs to run them (it sent: ${calls.join(', ')})`)
 
   // An extension that uses what exists here actually ran, in the page.
   assert.equal(await page.evaluate(() => window.__ycRan), true, 'a working extension runs on load')

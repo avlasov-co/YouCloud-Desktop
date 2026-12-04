@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, statSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const web = fileURLToPath(new URL('..', import.meta.url))
 const module = path.join(web, 'scripts', 'browser.mjs')
@@ -14,7 +14,9 @@ const module = path.join(web, 'scripts', 'browser.mjs')
 /** What `chromiumPath()` answers in a scrubbed environment, so a machine's own Chrome cannot hide
  *  the answer. Returns the raw JSON the probe printed. */
 function probe(env) {
-  const code = `import {chromiumPath} from ${JSON.stringify(module)}; process.stdout.write(JSON.stringify(chromiumPath()))`
+  // A file URL, not a bare path: on Windows a backslashed path is not a valid import specifier.
+  const url = pathToFileURL(module).href
+  const code = `import {chromiumPath} from ${JSON.stringify(url)}; process.stdout.write(JSON.stringify(chromiumPath()))`
   const run = spawnSync(process.execPath, ['--input-type=module', '-e', code], {
     cwd: web,
     encoding: 'utf8',
