@@ -152,7 +152,12 @@ jobs:
         timeout-minutes: 15
         run: |
           installer="$(ls desktop/src-tauri/target/${{ matrix.target }}/release/bundle/nsis/*-setup.exe | head -1)"
-          "$installer" /S
+          # Git-Bash rewrites an argument that looks like a path before the program sees it, and it
+          # reads NSIS's `/S` as the drive S:. The installer then starts with no silent flag at all,
+          # opens its window, and waits for a person who is not there — the step printed nothing for
+          # 15 minutes and the runner had to kill the installer. MSYS2_ARG_CONV_EXCL leaves it alone.
+          MSYS2_ARG_CONV_EXCL='/S' "$installer" /S
+          echo "installed from $(basename "$installer")"
           dir="$(cygpath "$LOCALAPPDATA")/YouCloud"
           ls "$dir"
           app="$(ls "$dir"/*.exe | grep -vi -e helper -e uninstall | head -1)"
