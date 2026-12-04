@@ -158,8 +158,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            gh release upload "$TAG" dist/* --clobber --repo "$GITHUB_REPOSITORY"
+          # desktop-v0.1.0 publishes into release v0.1.0, so one release carries every platform
+          # rather than one per OS: a listener looking for the app should not have to know which
+          # runner built the file they want.
+          RELEASE="${TAG#desktop-}"
+          if gh release view "$RELEASE" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$RELEASE" dist/* --clobber --repo "$GITHUB_REPOSITORY"
           else
-            gh release create "$TAG" dist/* --title "YouCloud Desktop ${TAG#desktop-v}" --generate-notes --repo "$GITHUB_REPOSITORY"
+            gh release create "$RELEASE" dist/* --title "YouCloud Desktop ${RELEASE#v}" --generate-notes --repo "$GITHUB_REPOSITORY"
           fi
