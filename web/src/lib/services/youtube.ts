@@ -38,7 +38,7 @@ const fallbackCatalog: CatalogContext = defaultCatalog ?? {
   putArtist,
 }
 import { accounts } from '../accounts.svelte'
-import { extension, extensionCall, extensionHost, hostStream, hostStreams, mediaRelay } from '../extension'
+import { extension, extensionCall, extensionHost, helper, hostStream, hostStreams, mediaRelay } from '../extension'
 import { at, getText, HttpError, postJson, request } from '../net'
 import { orderAudio } from '../formats'
 import type { ArtistPage, ResultPage, SearchResult, SearchSection } from '../live'
@@ -1002,6 +1002,50 @@ function pickAudio(streaming: any): any | null {
 const streams = new Map<string, { url: string; until: number; client: string; live: boolean }>()
 const refused = new Map<string, Set<string>>()
 
+// How a track's sound is found is a race rather than a queue. yt-dlp is the route that gets past
+// what the others run into ("confirm you're not a bot", a stream cut off at its first megabyte)
+// and also the slowest of them — it can take a minute, and waiting for it before the cheap ones
+// were even asked is what made a track take a minute to start. All of them are asked at once now
+// and the first usable answer is taken; yt-dlp keeps running when it is the slower one, so the
+// next ask for that video has its link already.
+const YTDLP_GRACE = 6_000
+// Times in a row yt-dlp was too slow to be waited for, or failed outright, before it is left
+// alone: one track's wait is bad enough, a queue's worth of them is not.
+const YTDLP_PATIENCE = 2
+const YTDLP_COOLDOWN = 5 * 60_000
+
+let ytdlpStrikes = 0
+let ytdlpPausedUntil = 0
+/** The route that last gave sound, asked first for the next track. */
+let preferred = ''
+
+/** Whether yt-dlp is worth asking at all right now. */
+function ytdlpReady(): boolean {
+  return Date.now() >= ytdlpPausedUntil
+}
+
+/**
+ * What yt-dlp was this time. Answering inside the grace is what it is for and clears the count;
+ * answering after it, or not at all, is a strike, and enough strikes pause it for a while.
+ */
+function ytdlpTold(late: boolean, failed: boolean) {
+  if (!late && !failed) {
+    ytdlpStrikes = 0
+    return
+  }
+  ytdlpStrikes++
+  if (ytdlpStrikes < YTDLP_PATIENCE) return
+  ytdlpStrikes = 0
+  ytdlpPausedUntil = Date.now() + YTDLP_COOLDOWN
+}
+
+/** The slow setup for YouTube's sound — the player script, and whether the helper answers — asked
+ *  for in the background, so that no track's first play has to wait on either. */
+export function warm(): void {
+  void ytPlayer().catch(() => {})
+  void helper().catch(() => {})
+}
+
 /** An HLS playlist rather than a file: how YouTube and yt-dlp give a broadcast's sound. */
 const isHls = (url: string) => /\/api\/manifest\/hls_|\.m3u8(\?|$)/.test(url)
 
@@ -1051,10 +1095,62 @@ function liveRelayed() {
 }
 
 /**
- * The track's sound: in Masaki or with the helper, yt-dlp's; elsewhere Android VR when YouTube
- * lets it, else the clients signed in — which, in a plain browser, YouTube refuses for some
- * tracks altogether. A broadcast's sound is its HLS playlist, and the track is marked live
- * whichever way that came out.
+ * A route's sound: a link an `<audio>` can fetch, whether it is a broadcast, and which route gave
+ * it, so a refusal can be named and a route that keeps failing can be passed over.
+ */
+type Found = { url: string; live: boolean; from: string }
+
+/** [p]'s answer, or a failure of [name]'s once [ms] has gone by. The route itself is left running:
+ *  whoever started it keeps its promise, so an answer arriving late still reaches whoever wants it. */
+function noLaterThan<T>(p: Promise<T>, ms: number, name: string): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(tr('%s не ответил', name))), ms)
+    p.then(
+      (v) => (clearTimeout(timer), resolve(v)),
+      (e) => (clearTimeout(timer), reject(e)),
+    )
+  })
+}
+
+/** A link good for hours: kept, so the next ask for this video is answered from memory. */
+function keep(videoId: string, found: Found) {
+  streams.set(videoId, { url: found.url, until: expiryOf(found.url) - 10 * 60_000, client: found.from, live: found.live })
+}
+
+/** One of the clients signed in with the listener's YouTube, likeliest first. A client YouTube has
+ *  moved to its own streaming protocol (SABR) answers with formats that have no URL at all; that
+ *  one is passed over for the next. */
+async function fromClient(videoId: string, name: string): Promise<Found> {
+  const client = await ytPlayer()
+  const info: any = await client.getBasicInfo(videoId, { client: name as any })
+  const status = info.playability_status?.status
+  if (status !== 'OK') throw new Error(info.playability_status?.reason ?? String(status))
+  // A broadcast: the HLS playlist with all its qualities, which the browser picks from.
+  if (info.basic_info?.is_live && info.streaming_data?.hls_manifest_url) {
+    return { url: await unscrambled(info.streaming_data.hls_manifest_url), live: true, from: name }
+  }
+  const format = pickAudio(info.streaming_data)
+  if (!format) throw new Error(tr('YouTube отдал только поток SABR, без ссылок'))
+  return { url: await format.decipher(client.session.player), live: false, from: name }
+}
+
+/** Android VR's sound for [videoId]: one request, no session, and no player script to fetch. */
+async function fromVR(videoId: string): Promise<Found> {
+  const vr = await playability(videoId)
+  if (vr.status !== 'OK') throw new Error(vr.reason || vr.status)
+  if (vr.live && vr.hls) return { url: await unscrambled(vr.hls), live: true, from: 'VR' }
+  const best = vr.audio[0]
+  if (!best) throw new Error(vr.reason || vr.status)
+  return { url: best.url, live: false, from: 'VR' }
+}
+
+/**
+ * The track's sound: yt-dlp (Masaki or the helper), Android VR, and the clients signed in with the
+ * listener's YouTube — all of them asked at once, since the one that answers first is the one worth
+ * playing and it is very rarely yt-dlp, which used to be asked alone first and could take a minute.
+ * yt-dlp is waited for briefly and then left to finish on its own: its link is kept for the next
+ * ask, and it is still the route tried when everything in the race refuses. A broadcast's sound is
+ * its HLS playlist, and the track is marked live whichever way it came out.
  */
 export async function stream(t: Track): Promise<Stream> {
   const videoId = t.yt!.videoId
@@ -1063,85 +1159,99 @@ export async function stream(t: Track): Promise<Stream> {
     if (kept.live) liveRelayed()
     return { url: kept.url, hls: kept.live, live: kept.live, bridge: kept.live }
   }
-  let url: string | null = null
-  let live = !!t.live
-  let from = 'VR'
-  let refusal = ''
-  // What the first client said is what the listener can act on ("confirm you're not a bot");
-  // the signed-in ones' refusals after it only add to it.
-  let first = ''
   const skip = refused.get(videoId) ?? new Set<string>()
-  // Masaki or the helper ask yt-dlp, which gets past what the clients below run into; they stay for
-  // when it can't.
-  if (!skip.has('YTDLP') && (await extension()) && (await hostStreams())) {
-    try {
-      const found = await hostStream(videoId, live)
-      url = found.url
-      live = !!found.live || isHls(found.url)
-      from = 'YTDLP'
-    } catch (e) {
-      refusal = first = `yt-dlp: ${(e as Error).message}`
-    }
+  // What the first route said is what the listener can act on ("confirm you're not a bot"); the
+  // refusals after it only add to it.
+  let first = ''
+  const told = (why: unknown) => {
+    if (!first) first = (why as Error).message ?? String(why)
   }
-  if (!url && !skip.has('VR')) {
-    try {
-      const vr = await playability(videoId)
-      if (vr.status === 'OK' && vr.live && vr.hls) {
-        url = await unscrambled(vr.hls)
-        live = true
-      } else if (vr.status === 'OK' && vr.audio[0]) url = vr.audio[0].url
-      else refusal = first = vr.reason || vr.status
-    } catch (e) {
-      refusal = first = (e as Error).message
-    }
+  // Whether the race has been won: yt-dlp arriving after that is worth keeping, not waiting for.
+  let won = false
+  // Whether yt-dlp's part in this track has been counted: it is in the race and on its own, and the
+  // first of those two to happen is the only one that gets a say.
+  let scored = false
+  const score = (late: boolean, failed: boolean) => {
+    if (scored) return
+    scored = true
+    ytdlpTold(late, failed)
   }
-  if (!url) {
-    if (!(await extension())) throw new Error(tr('YouTube не отдал звук (%s). Нужно расширение YouCloud', refusal))
-    const client = await ytPlayer()
-    // Clients that take the listener's session, likeliest first. A client YouTube has moved to
-    // its own streaming protocol (SABR) answers with formats that have no URL at all; the next
-    // one is asked then.
-    for (const name of SIGNED_IN_CLIENTS) {
-      if (skip.has(name)) continue
-      let info: any
+  const routes: Promise<Found>[] = []
+  const has = await extension()
+
+  const claim = (found: Found) => {
+    won = true
+    preferred = found.from
+    if (found.from === 'YTDLP') score(false, false)
+    keep(videoId, found)
+    return found
+  }
+  const note = (p: Promise<Found>) => {
+    routes.push(p.then(claim, (e) => (told(e), Promise.reject(e))))
+  }
+
+  // Masaki or the helper ask yt-dlp, which gets past what the clients below run into.
+  let ytdlp: Promise<Found> | null = null
+  if (!skip.has('YTDLP') && ytdlpReady() && has && (await hostStreams())) {
+    ytdlp = hostStream(videoId, !!t.live).then((got) => ({ url: got.url, live: !!got.live || isHls(got.url), from: 'YTDLP' }))
+    ytdlp.then(
+      (found) => {
+        if (won) score(true, false)
+        keep(videoId, found)
+      },
+      () => {
+        if (!won) score(false, true)
+      },
+    )
+    note(noLaterThan(ytdlp, YTDLP_GRACE, 'yt-dlp'))
+  }
+  // The cheap routes: one request each, and the two likeliest to answer are asked together — the
+  // anonymous one, which needs no session and no player script, and the signed-in one that gave the
+  // last track's sound. The signed-in clients left over wait for this pair to fail rather than join
+  // the race: every request is one YouTube counts, and two more tracks being readied ahead would
+  // triple it.
+  if (!skip.has('VR')) note(fromVR(videoId))
+  if (has) {
+    const names = SIGNED_IN_CLIENTS.filter((n) => !skip.has(n))
+    const best = names.find((n) => n === preferred) ?? names[0]
+    if (best) note(fromClient(videoId, best))
+  }
+  if (!routes.length) throw new Error(first || tr('YouTube не отдал звук'))
+
+  let win: Found | null = null
+  try {
+    win = await Promise.any(routes)
+  } catch {
+    // The pair refused: the signed-in clients left over are asked in turn, as they were before.
+    for (const name of SIGNED_IN_CLIENTS.filter((n) => !skip.has(n))) {
       try {
-        info = await client.getBasicInfo(videoId, { client: name })
-      } catch (e) {
-        refusal = (e as Error).message
-        continue
-      }
-      const status = info.playability_status?.status
-      if (status !== 'OK') {
-        refusal = info.playability_status?.reason ?? status
-        continue
-      }
-      // A broadcast: the HLS playlist with all its qualities, which the browser picks from.
-      if (info.basic_info?.is_live && info.streaming_data?.hls_manifest_url) {
-        url = await unscrambled(info.streaming_data.hls_manifest_url)
-        live = true
-        from = name
+        win = claim(await fromClient(videoId, name))
         break
+      } catch (e) {
+        told(e)
       }
-      const format = pickAudio(info.streaming_data)
-      if (!format) {
-        refusal = tr('YouTube отдал только поток SABR, без ссылок')
-        continue
-      }
-      url = await format.decipher(client.session.player)
-      from = name
-      break
     }
-    if (!url) {
-      if (!(await signedIn())) throw new Error(tr('YouTube просит войти — войди на youtube.com в этом браузере (%s)', first || refusal))
-      throw new Error(first && first !== refusal ? tr('YouTube не отдал звук: %s; с входом — %s', first, refusal) : `YouTube: ${refusal}`)
+    // And yt-dlp may still be working: it is the one route for what YouTube refuses the others, so
+    // it is waited for rather than thrown away.
+    if (!win && ytdlp) {
+      try {
+        win = await ytdlp
+      } catch (e) {
+        told(e)
+      }
     }
   }
-  streams.set(videoId, { url: url!, until: expiryOf(url!) - 10 * 60_000, client: from, live })
+  if (!win) {
+    if (!has) throw new Error(tr('YouTube не отдал звук (%s). Нужно расширение YouCloud', first))
+    if (!(await signedIn())) throw new Error(tr('YouTube просит войти — войди на youtube.com в этом браузере (%s)', first))
+    throw new Error(`YouTube: ${first || tr('ни один источник не ответил')}`)
+  }
   // Told by its sound: a broadcast found as one, or a recording of one that has ended.
-  t.live = live
-  if (live) liveRelayed()
-  return { url: url!, hls: live, live, bridge: live }
+  t.live = win.live
+  if (win.live) liveRelayed()
+  return { url: win.url, hls: win.live, live: win.live, bridge: win.live }
 }
+
 
 // ---------------------------------------------------------------------------------- connection check
 

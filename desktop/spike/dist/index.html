@@ -43,6 +43,10 @@ const checks = {
   'mp3': () => plays('tone.mp3'),
   'm4a': () => plays('tone.m4a'),
   'webm-opus': () => plays('tone.webm'),
+  // Spotify's legacy client prefers these two; whether the webview decodes them decides what the
+  // built-in client is allowed to hand over (desktop/src-tauri/src/spotify_audio.rs).
+  'ogg-vorbis': () => plays('tone.ogg'),
+  'flac': () => plays('tone.flac'),
 
   async seek() {
     const el = audio(`${base}/slow/tone.mp3`)

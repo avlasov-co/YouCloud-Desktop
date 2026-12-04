@@ -89,7 +89,7 @@ Open **Settings → Services** and sign in to each provider with your own accoun
 | --- | --- |
 | Local music | Add folders, browse their files, and play supported formats. |
 | SoundCloud | Sign in, open a track, and play the audio or preview SoundCloud makes available to your account. Availability depends on the track, region, and entitlement. |
-| YouTube Music | Sign in and try a track your account can play. The packaged helper can fetch its playback dependencies on first use, which requires network access. The service can restrict individual tracks or sessions. |
+| YouTube Music | Sign in and try a track your account can play. The packaged helper can fetch its playback dependencies on first use, which requires network access. The service can restrict individual tracks or sessions. Tracks start as fast as the other services: the fast routes are asked at the same time as the helper, and the first answer is taken. |
 | Yandex Music | Sign in and play tracks available to your account and region. |
 | Spotify | Sign in to browse the catalog and library. Spotify Premium accounts play Spotify's own audio inside the app, with no separate player and no second window. Free accounts keep the previous route: the same recording matched in YouTube Music, Yandex Music or SoundCloud. See **Spotify audio inside the app** below. |
 | Apple Music | Sign in to browse the catalog and library. Apple Music playback, including lossless playback on Windows and Linux, remains unavailable in this build. See [Apple Music lossless on Windows and Linux](docs/superpowers/plans/2026-12-03-apple-music-lossless.md) for what is reachable and what FairPlay blocks. |

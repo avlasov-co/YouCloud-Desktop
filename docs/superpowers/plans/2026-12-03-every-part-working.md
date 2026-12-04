@@ -221,7 +221,7 @@ would have made every clock in every extension read wrong. The loader also read 
 the call that does not return it, and the card read results before the startup load had finished.
 
 Executed for this batch: `cargo test --locked` (71 tests, 9 new), `cargo clippy --all-targets` (the
-same four pre-existing warnings, none in the new files), `npm run check` (0 errors), all 17
+same four pre-existing warnings, none in the new files), `npm run check` (0 errors), all 14
 `test:regressions` suites, `test:eq` and `test:sound`, and `go test ./...`.
 
 Still not executed here, and it cannot be from this workspace: playing anything with a real Spotify
@@ -229,3 +229,57 @@ account, free or premium (no account, and no way to sign in from here); installi
 from the marketplace, which needs network access from the app itself; and whether a given third-party
 extension works, which depends entirely on which parts of Spicetify it uses. The card reports an
 extension it cannot run instead of pretending; that report is the honest boundary.
+
+### YouTube Music starts at the same speed as the other services, 2026-12-04
+
+Reported from the installed app: Spotify took a long time to start and then played, YouTube Music was
+slow the same way, and SoundCloud was near-instant. The Settings default had YouTube Music as the
+primary source for matched audio, so every track paid whatever YouTube's first route needed. Two
+separate causes, both fixed.
+
+**A track was played before the element could play it.** The native Spotify loopback does not answer
+until the whole track has been downloaded and decrypted, so `audio.play()` was called while WebKit
+still had no metadata and rejected with `NotSupportedError` — the "The operation is not supported."
+toast — while the fallback was still starting. `readyToPlay()` in `web/src/lib/state.svelte.ts` now
+waits for the element to have a usable ready state before calling `play()`, in both `loadCurrent` and
+`takeOver`, and a failure is not retried twice over. Formats were ruled out first rather than
+assumed: `desktop/spike` now checks Ogg/Vorbis and FLAC in WKWebView and both pass, so the toast was
+never about the codec.
+
+**Nothing was ever prefetched from a desktop provider.** `upcoming()` excluded desktop-provider
+tracks, so every Spotify track paid full download-and-decrypt at play time instead of in advance.
+They are prefetched now.
+
+**YouTube's routes were a queue and are now a race.** `stream()` used to try yt-dlp alone first — a
+120 s budget on the JS side inside a 60 s timeout on the Go side, sometimes twice — and only then the
+anonymous browse request, then a cold player script, then `TV`, then `WEB_EMBEDDED`. yt-dlp is the
+route that gets past "confirm you're not a bot" and a stream cut off at its first megabyte, so it
+cannot simply be dropped; it also should not be waited for. In `web/src/lib/services/youtube.ts` all
+of them are asked at once and the first usable answer wins:
+
+- yt-dlp is waited for `YTDLP_GRACE` (6 s) and then left running detached, so its late link is kept
+  and the next ask for that video is instant. `YTDLP_PATIENCE` strikes (too slow, or failed) pause it
+  for `YTDLP_COOLDOWN` (5 min) so a whole queue does not each pay a minute.
+- The two cheap routes — the anonymous `VR` request and the signed-in client that gave the last
+  track's sound — are asked alongside it. The remaining signed-in clients are asked one at a time
+  only if that pair refuses: prefetch readies three tracks ahead, and every extra client asked per
+  track is three times the requests YouTube counts.
+- If everything refuses, the yt-dlp call that is still running is awaited rather than thrown away.
+- The first refusal is what the listener sees ("confirm you're not a bot", "YouTube asks you to
+  sign in"); later ones only add to it.
+- `warm()` loads the player script and checks the helper in the background, from a `$effect` that
+  runs only on the desktop host, only when YouTube can actually be a sound source, and never under
+  `saveData`.
+
+Covered by `web/scripts/youtube-route-test.mjs` (first answer wins, yt-dlp inside its grace wins, a
+late link kept rather than waited for, the cooldown after two strikes, the actionable first refusal
+kept, the signed-in fallback chain, a broadcast marked live). Writing it caught a real bug: yt-dlp is
+both in the race and awaited on its own, so a late arrival that also won was counted twice and could
+burn both strikes at once.
+
+Executed for this batch: `npm run check` (0 errors), all 15 `test:regressions` suites, `test:eq`,
+`test:sound`, `go test ./...`, `cargo test --locked`.
+
+Still not executed here: how long a real track actually takes to start on a real account, which is
+the whole point of the change and can only be measured by the listener. The ranking is unchanged, so
+choosing SoundCloud as the primary source in **Settings → Spotify audio** remains the other lever.

@@ -28,6 +28,7 @@ import * as xfade from './crossfade'
 import * as equalizer from './equalizer'
 import * as sleepTimer from './sleepTimer'
 import * as spotifyNative from './spotifyNative'
+import * as youtube from './services/youtube'
 import { reason, toast } from './toast.svelte'
 
 export type { SpotifyAudioPriority }
@@ -482,6 +483,29 @@ function attach(el: HTMLAudioElement, s: live.Stream, startAt: number, fatal: (e
   return null
 }
 
+/**
+ * Until [el] knows what it is holding: its first metadata, or its error. A source the app is still
+ * making — Spotify's own sound is fetched and decrypted whole before the loopback answers — has
+ * nothing to read yet, and asking a webview to play that is what answers "the operation is not
+ * supported" for a track that plays a moment later. Playing is held to the first byte instead, and a
+ * source that fails reports it the usual way, through its own error event.
+ */
+function readyToPlay(el: HTMLAudioElement): Promise<void> {
+  if (el.readyState >= HTMLMediaElement.HAVE_METADATA || el.error) return Promise.resolve()
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer)
+      el.removeEventListener('loadedmetadata', done)
+      el.removeEventListener('error', done)
+      resolve()
+    }
+    // Longer than the app may take with a track of its own: the failure is the error event's to tell.
+    const timer = setTimeout(done, 5 * 60_000)
+    el.addEventListener('loadedmetadata', done, { once: true })
+    el.addEventListener('error', done, { once: true })
+  })
+}
+
 function detach() {
   hls?.destroy()
   hls = null
@@ -504,6 +528,9 @@ async function loadCurrent(autoplay: boolean, startAt = 0, retry = 0, source?: (
   // The listener skipped ahead, or the track failed: a fade that was on its way is off with it.
   endFade()
   attempt = retry
+  // Each attempt gets one retry of its own: the guard below says "this attempt's failure is already
+  // being retried", and a stale value from the attempt before would spend it.
+  retrying = 0
   wantPlay = autoplay
   playingStream = null
   detach()
@@ -534,9 +561,17 @@ async function loadCurrent(autoplay: boolean, startAt = 0, retry = 0, source?: (
     if (!retry && s.preview) toast(tr('SoundCloud даёт только отрывок этого трека'))
     hls = attach(audio, s, startAt, (e) => seq === loadSeq && recover(t, e))
     loaded = t.id
-    if (autoplay) await audio.play()
+    if (autoplay) {
+      await readyToPlay(audio)
+      // A source that has already said it failed is not asked to play: its error event has sent the
+      // track the other way, and asking anyway only adds a second, louder failure on top of that one.
+      if (seq === loadSeq && !audio.error) await audio.play()
+    }
   } catch (e) {
     if (seq === loadSeq && !(e instanceof DOMException && e.name === 'AbortError')) {
+      // The media element's own error event is what knows the next route, and it speaks for the
+      // source it is holding: when it has, play()'s rejection says the same thing and stays quiet.
+      if (playingStream && audio.error) return
       if (t?.sc && playingStream && !(e instanceof DOMException && e.name === 'NotAllowedError')) recover(t, e)
       else if (t) failed(t, e)
       else toast(reason(e))
@@ -551,6 +586,9 @@ async function loadCurrent(autoplay: boolean, startAt = 0, retry = 0, source?: (
  * can be refused when fetched).
  */
 function recover(t: Track, e: unknown) {
+  // Already on its way the other way: the media element's error and a rejected play() are one
+  // failure seen twice, and retrying it twice would walk the queue's routes twice over.
+  if (retrying === loadSeq) return
   if (attempt < 4) {
     const current = playingStream
     const url = current?.url
@@ -560,12 +598,16 @@ function recover(t: Track, e: unknown) {
     if (t.service === 'sp' && url?.includes('/sp/')) spotifyNative.noteFailure(t.sp?.id ?? '')
     if (routeChanged || current?.next || live.streamFailed(t)) {
       const source = t.sc && routeChanged && current ? async () => current : current?.next
+      retrying = loadSeq
       void loadCurrent(wantPlay || !audio.paused, audio.currentTime || player.position, attempt + 1, source)
       return
     }
   }
   failed(t, e)
 }
+
+/** [loadSeq] of an attempt whose failure is already being retried another way. */
+let retrying = 0
 
 /** YouTube tracks passed over in a row because this browser can't get their sound. */
 let passedOver = 0
@@ -628,7 +670,10 @@ function upcoming(): string[] {
     const t = trackOf(id)
     // The design's stand-in tracks have no sound to get ready.
     // Nor has a broadcast: held ready, it would fall behind the moment it is in.
-    if (id !== player.queue[player.index] && !ids.includes(id) && (t?.sc || t?.ya || t?.yt || t?.sp) && !t.live && !live.usesDesktopProvider(t)) ids.push(id)
+    // A Spotify track the app plays itself is the one that most wants this: its sound is fetched and
+    // decrypted whole before a byte of it is heard, so asking for it here is what makes the track
+    // itself start at once instead of after the whole download.
+    if (id !== player.queue[player.index] && !ids.includes(id) && (t?.sc || t?.ya || t?.yt || t?.sp) && !t.live) ids.push(id)
   }
   return ids
 }
@@ -721,8 +766,10 @@ async function takeOver(r: Ready, startAt: number, autoplay: boolean, seq: numbe
   if (Number.isFinite(audio.duration) && audio.duration > 0) player.duration = audio.duration
   try {
     if (startAt) audio.currentTime = startAt
-    if (autoplay) await audio.play()
-    else player.loading = false
+    if (autoplay) {
+      await readyToPlay(audio)
+      if (seq === loadSeq) await audio.play()
+    } else player.loading = false
     if (r.stream?.preview) toast(tr('SoundCloud даёт только отрывок этого трека'))
     return true
   } catch (e) {
@@ -734,6 +781,17 @@ async function takeOver(r: Ready, startAt: number, autoplay: boolean, seq: numbe
     return false
   }
 }
+
+// The slow part of YouTube's sound — its player script, and whether the helper answers — asked for
+// once in the background, so that the first track does not pay for it. Only where YouTube is the
+// service a track's sound may come from, and never where the listener asked the browser to save data.
+$effect.root(() => {
+  $effect(() => {
+    if (!desktopHost() || (navigator as any).connection?.saveData) return
+    if (!accounts.yt && app.spotifyAudioPriority !== 'yt') return
+    untrack(() => youtube.warm())
+  })
+})
 
 // Once the track playing has started — before, what comes next would take its bandwidth — and
 // whenever what comes next changes. Not where the listener asks the browser to save data.
