@@ -5,20 +5,34 @@
 // would use if one is installed, then any Chromium in the Playwright cache, then the system Chrome.
 // Every test imports this instead of hardcoding a path, so CI gets whatever it installed and a
 // developer gets whatever they already have.
-import { existsSync, readdirSync } from 'node:fs'
+import { existsSync, readdirSync, statSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { chromium } from 'playwright-core'
 
-function candidates() {
-  const cache = path.join(process.env.PLAYWRIGHT_BROWSERS_PATH || path.join(os.homedir(), 'Library', 'Caches', 'ms-playwright'))
-  const out = []
-  if (process.platform !== 'darwin') {
-    // The Linux and Windows caches sit next to the project on CI, and in ~/.cache elsewhere.
-    out.push(path.join(os.homedir(), '.cache', 'ms-playwright'))
-    out.push(path.join(process.cwd(), 'node_modules', 'playwright-core', '.local-browsers'))
+/** Where a Chromium might be installed, in the order worth looking. */
+function cacheDirs() {
+  const cache = process.env.PLAYWRIGHT_BROWSERS_PATH || (process.platform === 'darwin'
+    ? path.join(os.homedir(), 'Library', 'Caches', 'ms-playwright')
+    : path.join(os.homedir(), '.cache', 'ms-playwright'))
+  // The Linux and Windows caches sit next to the project on CI, and in ~/.cache elsewhere.
+  const out = [cache, path.join(process.cwd(), 'node_modules', 'playwright-core', '.local-browsers')]
+  if (process.platform !== 'darwin') out.push(path.join(os.homedir(), '.cache', 'ms-playwright'))
+  return [...new Set(out)].filter((d) => existsSync(d) && statSync(d).isDirectory())
+}
+
+/** Executable files only: a cache folder is where to look, never an answer in itself. */
+function isFile(p) {
+  try {
+    return statSync(p).isFile()
+  } catch {
+    return false
   }
-  const dirs = [...new Set([cache, ...out])].filter((d) => existsSync(d))
+}
+
+function candidates() {
+  const out = []
+  const dirs = cacheDirs()
   for (const dir of dirs) {
     for (const entry of readdirSync(dir)) {
       if (!entry.startsWith('chromium-')) continue
@@ -42,21 +56,23 @@ function candidates() {
   for (const app of [
     '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
     '/Applications/Chromium.app/Contents/MacOS/Chromium',
+    '/usr/bin/google-chrome',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
   ]) {
-    if (existsSync(app)) out.push(app)
+    if (isFile(app)) out.push(app)
   }
-  for (const exe of ['/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser']) {
-    if (existsSync(exe)) out.push(exe)
-  }
-  return out
+  return out.filter(isFile)
 }
 
 /** The executable to launch, or null when nothing usable is installed. */
 export function chromiumPath() {
-  if (process.env.CHROMIUM) return process.env.CHROMIUM
+  // Asked for by name, but only used if it is really there: a stale CHROMIUM is a missing browser,
+  // and the tests are written to skip on a missing browser rather than to fail on a bad path.
+  if (process.env.CHROMIUM) return isFile(process.env.CHROMIUM) ? process.env.CHROMIUM : null
   try {
     const managed = chromium.executablePath()
-    if (existsSync(managed)) return managed
+    if (isFile(managed)) return managed
   } catch {
     // No browser installed for this revision; the search below covers the other revisions.
   }

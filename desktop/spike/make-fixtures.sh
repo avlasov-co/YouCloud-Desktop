@@ -1,8 +1,12 @@
 #!/bin/sh
 # Generates the spike's audio fixtures (kept out of git: ~6 MB). Needs ffmpeg.
 set -e
-cd "$(dirname "$0")/fixtures"
-mkdir -p hls-mp3 hls-aac
+# fixtures/ is kept out of git, so on a fresh checkout it does not exist yet and the cd alone would
+# fail; it is made here rather than left to whoever runs this first.
+cd "$(dirname "$0")"
+mkdir -p fixtures
+mkdir -p fixtures/hls-mp3 fixtures/hls-aac
+cd fixtures
 q="-loglevel error -y -f lavfi"
 ffmpeg $q -i "sine=frequency=440:duration=600" -ac 1 -b:a 64k tone.mp3
 ffmpeg $q -i "sine=frequency=440:duration=60" -ac 1 -c:a aac -b:a 96k tone.m4a
