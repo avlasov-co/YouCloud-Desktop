@@ -42,6 +42,18 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # An x86_64 Linux job died inside the spike with "No space left on device" — the runner could
+      # not even write its own log, so the failure arrived as a webview check with no log at all.
+      # Nothing here needs admin rights: the runner's own image is left alone, and what gets removed
+      # is what this job stops needing. df is printed so a later disk failure is not mistaken for a
+      # product failure.
+      - name: Free disk space
+        if: runner.os == 'Linux'
+        run: |
+          df -h /
+          docker image prune --all --force >/dev/null 2>&1 || true
+          df -h /
+
       - uses: actions/setup-node@v5
         with:
           node-version: 22
@@ -100,6 +112,12 @@ jobs:
         run: |
           npm --prefix ../../web run build
           cargo test
+
+      # `cargo test` leaves roughly 18 GB of debug objects behind and nothing later in the job reads
+      # them: the spike builds into desktop/spike/target, the installers into
+      # target/<triple>/release. Dropping them here is what keeps the spike off a full disk.
+      - name: Drop the test build
+        run: rm -rf desktop/src-tauri/target/debug
 
       # Fails on any check the design depends on (docs/desktop/webview-matrix.md). Bounded: a
       # webview that never answers used to hold the job until the runner's own six-hour limit,
