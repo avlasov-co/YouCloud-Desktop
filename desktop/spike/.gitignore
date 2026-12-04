@@ -2,3 +2,5 @@ fixtures/
 target/
 dist/hls.min.js
 results*.json
+spotify-wire-*.json
+gen/

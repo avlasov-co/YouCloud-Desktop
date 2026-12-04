@@ -397,8 +397,23 @@ pub async fn yc_call(app: AppHandle, name: String, args: Option<Value>) -> Resul
     if let Some(answer) = sc_writes::call(&app, &name, args.as_ref()).await {
         return Ok(answer);
     }
+    if name == "sp-native" {
+        // What the built-in Spotify client can do here: whether it is on, signed in, and what
+        // Spotify says the account is. Settings shows this instead of a dead device picker.
+        let state = app.state::<AppState>();
+        if let Some(token) = state.logins.spotify_token() {
+            state.spotify.set_token(&token).await;
+        }
+        let tier = state.spotify.check_tier().await;
+        let mut status = state.spotify.status().await;
+        status["tier"] = serde_json::json!(match tier {
+            crate::spotify_audio::Tier::Premium => "premium",
+            crate::spotify_audio::Tier::Free => "free",
+            crate::spotify_audio::Tier::Unknown => "unknown",
+        });
+        return Ok(Answer::value(status));
+    }
     Ok(match name.as_str() {
-        "soloist" => crate::soloist::call(&app.state::<AppState>().soloist, args.as_ref()).await,
         "yt-cookies" => {
             let mut names: Vec<String> = Vec::new();
             for url in ["https://www.youtube.com/", "https://music.youtube.com/"] {

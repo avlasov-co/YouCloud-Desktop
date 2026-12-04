@@ -66,8 +66,9 @@ export interface Track {
   /** Apple Music's song: catalog (false: only in the listener's library — an upload, a purchase), and
    *  its ISRC when Apple gives one. Played like Spotify's, by a match on another service. */
   am?: { id: string; catalog: boolean; isrc?: string }
-  /** The listener's own file, by the desktop app's id for it. */
-  lo?: { id: string }
+  /** The listener's own file, by the desktop app's id for it, with what its header says about
+   *  quality and whether this webview can decode it (`playable: false` → the app decodes it). */
+  lo?: { id: string; lossless?: boolean; bits?: number | null; rate?: number | null; playable?: boolean }
 }
 
 export interface ScTranscoding {

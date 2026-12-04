@@ -191,6 +191,15 @@ pub struct Logins {
     sp_renewal: tokio::sync::Mutex<()>,
 }
 
+impl Logins {
+    /// The access token Spotify was given, while it holds. The built-in client authenticates the
+    /// access point with this same token, so it never needs its own sign-in.
+    pub fn spotify_token(&self) -> Option<String> {
+        let s = self.spotify.lock().unwrap().clone()?;
+        (s.expires_at > now_ms()).then_some(s.token)
+    }
+}
+
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Captured {

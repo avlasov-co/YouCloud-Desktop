@@ -3,6 +3,7 @@
   import { likeable, track as trackOf } from '../lib/catalog'
   import { go, isLiked, like, player, playTrack } from '../lib/state.svelte'
   import { time } from '../lib/format'
+  import { qualityBadge, qualityDetail } from '../lib/quality'
   import Cover from './Cover.svelte'
   import EqBars from './EqBars.svelte'
   import Icon from './Icon.svelte'
@@ -35,6 +36,8 @@
   const current = $derived(player.queue[player.index] === id)
   const liked = $derived(isLiked(id))
   const unavailable = $derived(t.playable === false)
+  const quality = $derived(qualityBadge(t.lo))
+  const qualityDetailText = $derived(qualityDetail(t.lo))
 </script>
 
 <div
@@ -65,6 +68,7 @@
     <div class="title ellipsis">
       <span class="title-text ellipsis" title={t.title}>{t.title}</span>
       {#if t.explicit}<span class="e" title={tr('Есть ненормативная лексика')}>E</span>{/if}
+      {#if quality}<span class="hires" title={qualityDetailText || tr('Звук без потерь')}>{quality}</span>{/if}
     </div>
     <div class="artists ellipsis">
       {#each t.artists as a, i (a.id + i)}
@@ -223,6 +227,20 @@
     font-weight: 800;
     background: color-mix(in oklab, var(--on-surface) 18%, transparent);
     color: var(--on-surface-variant);
+  }
+  /* The lossless mark: same shape as the explicit mark, a little wider for its word. */
+  .hires {
+    flex: none;
+    display: inline-grid;
+    place-items: center;
+    height: 16px;
+    padding: 0 5px;
+    border-radius: 4px;
+    font-size: 9.5px;
+    font-weight: 800;
+    letter-spacing: 0.03em;
+    background: color-mix(in oklab, var(--primary) 20%, transparent);
+    color: var(--primary);
   }
   .artists,
   .album {

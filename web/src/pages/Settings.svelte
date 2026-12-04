@@ -10,12 +10,12 @@
   import AccountForm from '../components/AccountForm.svelte'
   import { accounts } from '../lib/accounts.svelte'
   import { desktopHost } from '../lib/extension'
-  import { connectSoloist, setupSoloist, soloistConfigured, soloistPort } from '../lib/spotifySoloist'
+  import { enabled as nativeSpotifyEnabled, setEnabled as setNativeSpotifyEnabled, status, type NativeStatus } from '../lib/spotifyNative'
   import * as live from '../lib/live'
   import { connect, connectAppleMusic, connectSoundCloud, connectSpotify, disconnect, refreshYouTube } from '../lib/login'
   import { diagnose } from '../lib/services/youtube'
   import { clearAudioCache as clearSpotifyAudioCache } from '../lib/services/spotify'
-  import { app, disconnectSpotifyOutput, PLAYER_LOOKS, remember, WAVE_LOOKS, type PlayerLook, type SpotifyAudioPriority, type ThemeMode } from '../lib/state.svelte'
+  import { app, PLAYER_LOOKS, resyncSpotifySource, remember, WAVE_LOOKS, type PlayerLook, type SpotifyAudioPriority, type ThemeMode } from '../lib/state.svelte'
   import { reason, toast } from '../lib/toast.svelte'
   import Avatar from '../components/Avatar.svelte'
   import ButtonGroup from '../components/ButtonGroup.svelte'
@@ -26,6 +26,7 @@
   import Icon from '../components/Icon.svelte'
   import PageHeader from '../components/PageHeader.svelte'
   import ServiceGlyph from '../components/ServiceGlyph.svelte'
+  import SoundCard from '../components/SoundCard.svelte'
   import Switch from '../components/Switch.svelte'
 
   const loginHint: Record<Service, string> = {
@@ -55,62 +56,27 @@
   let busy = $state<Service | null>(null)
   let ytReport = $state<string[] | null>(null)
   let ytChecking = $state(false)
-  const savedSpotifyPort = desktopHost() ? soloistPort() : ''
-  let spotifyPort = $state(savedSpotifyPort)
-  let spotifyKey = $state('')
-  let soloistChecking = $state(false)
-  let soloistStatus = $state('')
-  let soloistEnabled = $state(desktopHost() && soloistConfigured())
-  let soloistDisconnectFailed = $state(false)
+  let spotifyNativeOn = $state(nativeSpotifyEnabled())
+  let spotifyNativeStatus = $state<NativeStatus | null>(null)
+  /** What the built-in client can do for this account, in words: it is Spotify's answer, not ours. */
+  const spotifyNativeHint = $derived(
+    !spotifyNativeOn
+      ? tr('Звук Spotify подбирается через другие сервисы')
+      : spotifyNativeStatus?.tier === 'free'
+        ? tr('В этом аккаунте Spotify не отдаёт звук приложению — он играет через другие сервисы')
+        : spotifyNativeStatus?.tier === 'premium'
+          ? tr('Звук берётся из Spotify и играет здесь же')
+          : tr('Звук берётся из Spotify, если аккаунт это разрешает')
+  )
+  if (desktopHost()) void status().then((s) => (spotifyNativeStatus = s))
 
-  async function checkSoloist(event: SubmitEvent) {
-    event.preventDefault()
-    soloistChecking = true
-    soloistStatus = ''
-    try {
-      await connectSoloist(spotifyPort.trim())
-      soloistEnabled = true
-      soloistDisconnectFailed = false
-      soloistStatus = tr('Spotify Soloist подключён')
-    } catch (error) {
-      soloistStatus = reason(error)
-    } finally {
-      soloistChecking = false
-    }
+  function setNativeSpotify(on: boolean) {
+    setNativeSpotifyEnabled(on)
+    spotifyNativeStatus = null
+    resyncSpotifySource()
+    void status().then((s) => (spotifyNativeStatus = s))
   }
 
-  async function saveSpotifyKey(event: SubmitEvent) {
-    event.preventDefault()
-    const key = spotifyKey.trim()
-    spotifyKey = ''
-    soloistChecking = true
-    soloistStatus = ''
-    try {
-      await setupSoloist(key)
-      soloistEnabled = true
-      spotifyPort = ''
-      await connectSoloist('')
-      soloistStatus = tr('Spotify Soloist подключён')
-    } catch (error) {
-      soloistStatus = reason(error)
-    } finally {
-      soloistChecking = false
-    }
-  }
-
-  async function disconnectSoloist(stoppedByListener = false) {
-    soloistChecking = true
-    try {
-      await disconnectSpotifyOutput(stoppedByListener)
-      spotifyPort = soloistStatus = ''
-      soloistEnabled = soloistDisconnectFailed = false
-    } catch (error) {
-      soloistDisconnectFailed = true
-      soloistStatus = reason(error)
-    } finally {
-      soloistChecking = false
-    }
-  }
 
   async function checkYouTube() {
     ytChecking = true
@@ -333,27 +299,17 @@
     </div>
     {#if desktopHost()}
       <p class="overline label">{tr('Звук Spotify')}</p>
-      <p class="muted t-sub layout-hint">{tr('Сохрани ключ Spotify Soloist, затем выбери YouCloud в списке устройств Spotify.')}</p>
-      <form class="paste" onsubmit={saveSpotifyKey}>
-        <input bind:value={spotifyKey} type="password" maxlength="4096" autocomplete="off" placeholder={tr('Ключ Spotify Soloist')} aria-label={tr('Ключ Spotify Soloist')} required />
-        <button class="btn tonal small" disabled={soloistChecking}>{tr('Сохранить и запустить')}</button>
-      </form>
-      <form class="paste" onsubmit={checkSoloist}>
-        <input bind:value={spotifyPort} inputmode="numeric" pattern={'[0-9]{1,5}'} placeholder={tr('Автоматический порт')} aria-label={tr('Порт Spotify Soloist')} />
-        <button class="btn tonal small" disabled={soloistChecking}>{tr('Подключить')}</button>
-      </form>
-      <div class="row-actions">
-        <a class="btn text small" href="https://developer.spotify.com/dashboard/soloist" target="_blank" rel="noreferrer">{tr('Получить ключ Spotify Soloist')}</a>
-        <a class="btn text small" href="https://developer.spotify.com/documentation/soloist/reference/downloads-and-updates" target="_blank" rel="noreferrer">{tr('Загрузить Spotify Soloist')}</a>
-        {#if soloistEnabled}
-          <button class="btn text small" disabled={soloistChecking} onclick={() => disconnectSoloist()}>{tr('Отключить Spotify Soloist')}</button>
-        {/if}
-        {#if soloistDisconnectFailed}
-          <button class="btn text small" disabled={soloistChecking} onclick={() => disconnectSoloist(true)}>{tr('Я остановил Spotify Soloist')}</button>
-        {/if}
+      <div class="toggle">
+        <div>
+          <span class="t-name">{tr('Играть Spotify из этого приложения')}</span>
+          <span class="muted t-sub">{spotifyNativeHint}</span>
+        </div>
+        <Switch checked={spotifyNativeOn} label={tr('Играть Spotify из этого приложения')} onchange={(v) => {
+          spotifyNativeOn = v
+          setNativeSpotify(v)
+        }} />
       </div>
-      {#if soloistStatus}<p class="muted t-sub layout-hint" role="status">{soloistStatus}</p>{/if}
-    {:else}
+    {/if}
     <p class="overline label">{tr('Источник звука для Spotify')}</p>
     <ButtonGroup
       options={[
@@ -370,7 +326,6 @@
       }}
     />
     <p class="muted t-sub layout-hint">{spotifyPriorityHint}</p>
-    {/if}
     <div class="row-actions">
       <button class="btn tonal small" onclick={async () => {
         await live.clearAllCaches()
@@ -380,6 +335,8 @@
       </button>
     </div>
   </section>
+
+  <SoundCard />
 
   <section class="card glass rise">
     <h2 class="headline title">{tr('Оформление')}</h2>

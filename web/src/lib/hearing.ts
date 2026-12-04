@@ -14,6 +14,7 @@
 // through Web Audio after all: its sound then plays through the context, so the context never
 // rests once anything is routed.
 
+import { anyRouted, context as graphContext, outputNode, resume, route as routeThroughGraph, running } from './audioGraph'
 import { proxyBase } from './extension'
 import { player, playingSound } from './state.svelte'
 import { waveRoute } from './waveRoute'
@@ -194,15 +195,11 @@ let fresh = true
 
 type Capturable = HTMLAudioElement & { captureStream?: () => MediaStream }
 
-let ctx: AudioContext | null = null
 let analyser: AnalyserNode | null = null
 let onsetAnalyser: AnalyserNode | null = null
 let bins: Float32Array<ArrayBuffer> | null = null
 let onsetBins: Float32Array<ArrayBuffer> | null = null
 let source: MediaStreamAudioSourceNode | null = null
-/** Elements routed through Web Audio: a routed element plays only through the context, for good. */
-const routed = new WeakMap<HTMLAudioElement, MediaElementAudioSourceNode>()
-let routedAny = false
 /** The routed element the analysers listen to now. */
 let listening: MediaElementAudioSourceNode | null = null
 let captured: HTMLAudioElement | null = null
@@ -248,7 +245,8 @@ function analysers(context: AudioContext) {
 }
 
 function attach(track: MediaStreamTrack) {
-  ctx ??= new AudioContext()
+  const ctx = graphContext()
+  if (!ctx) return
   if (ctx.state === 'suspended') void ctx.resume().catch(() => {})
   analysers(ctx)
   source?.disconnect()
@@ -262,28 +260,23 @@ function attach(track: MediaStreamTrack) {
 /** [el] through Web Audio (waveRoute 'source'). Not before the context runs: routed into a context
  *  that doesn't, the music would stop. */
 function route(el: HTMLAudioElement): boolean {
-  ctx ??= new AudioContext()
-  if (ctx.state !== 'running') {
-    void ctx.resume().catch(() => {})
-    if (!routed.has(el)) return false
+  if (!running()) {
+    resume()
+    return false
   }
+  const node = routeThroughGraph(el)
+  if (!node) return false
+  const ctx = graphContext()
+  if (!ctx) return false
   analysers(ctx)
-  let node = routed.get(el)
-  if (!node) {
-    try {
-      node = ctx.createMediaElementSource(el)
-    } catch {
-      return false
-    }
-    node.connect(ctx.destination)
-    routed.set(el, node)
-    routedAny = true
-  }
+  const tap = outputNode()
+  if (!tap || !analyser || !onsetAnalyser) return false
   if (node !== listening) {
-    listening?.disconnect(analyser!)
-    listening?.disconnect(onsetAnalyser!)
-    node.connect(analyser!)
-    node.connect(onsetAnalyser!)
+    listening?.disconnect(analyser)
+    listening?.disconnect(onsetAnalyser)
+    // The analyser listens after the equalizer, so the wave moves with what is heard.
+    tap.connect(analyser)
+    tap.connect(onsetAnalyser)
     listening = node
     resetState()
   }
@@ -329,7 +322,7 @@ export function hear(now: number, dt: number, listen: boolean): Levels {
     onsetAnalyser.getFloatFrequencyData(onsetBins)
     for (let i = 0; i < bins.length; i++) bins[i] = Number.isFinite(bins[i]) ? Math.pow(10, bins[i] / 20) : 0
     for (let i = 0; i < onsetBins.length; i++) onsetBins[i] = Number.isFinite(onsetBins[i]) ? Math.pow(10, onsetBins[i] / 20) : 0
-    const sampleRate = ctx!.sampleRate
+    const sampleRate = analyser!.context.sampleRate
     const onset = processHearingFrame(onsetBins, dt, sampleRate, hearingState)
     const frame = processLevelsFrame(bins, sampleRate / analyser.fftSize, dt, fresh)
     fresh = false
@@ -371,5 +364,5 @@ export function stopHearing() {
   release()
   captured = null
   triedAt = -Infinity
-  if (!routedAny) void ctx?.suspend().catch(() => {})
+  if (!anyRouted()) void graphContext()?.suspend().catch(() => {})
 }

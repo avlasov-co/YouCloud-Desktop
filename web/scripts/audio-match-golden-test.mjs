@@ -51,6 +51,7 @@ function sources(c, log, ok) {
     '../extension': stub({ spotifySupported: () => true }),
     '../net': stub({ HttpError: class extends Error {} }),
     '../toast.svelte': stub(),
+    '../spotifyNative': stub({ enabled: () => false, tried: () => false }),
     './spotifyMatch': match,
     './audioMatch': undefined,
     './youtube': stub({

@@ -24,6 +24,34 @@ type Raw = {
   duration: number
   added: number
   art: boolean
+  /** What the file's own header says it holds: `flac`, `alac`, `mp3`… Empty when unknown. */
+  codec: string
+  /** True for FLAC, ALAC and PCM — read from the bits, not the extension. */
+  lossless: boolean
+  bits: number | null
+  rate: number | null
+  channels: number | null
+}
+
+/** What to ask `canPlayType` about each codec, in the RFC 6381 form it expects: ALAC lives in an
+ *  MP4 container, so asking about `audio/alac` would answer "no" even where ALAC plays. A codec the
+ *  webview lacks is played from the app's decoded copy instead (loopback.rs: `lo-dec/`). */
+const PLAYABLE: Record<string, string> = {
+  flac: 'audio/flac',
+  alac: 'audio/mp4; codecs="alac"',
+  mp3: 'audio/mpeg',
+  aac: 'audio/aac',
+  vorbis: 'audio/ogg; codecs=vorbis',
+  opus: 'audio/ogg; codecs=opus',
+  pcm: 'audio/wav',
+}
+
+/** Whether this webview can decode [codec] itself. An unknown codec is left alone: the file plays
+ *  if the webview happens to know it, and the decoded route would only guess at a format. */
+export function playable(codec: string): boolean {
+  if (!codec || !PLAYABLE[codec]) return true
+  if (typeof document === 'undefined') return true
+  return !!document.createElement('audio').canPlayType(PLAYABLE[codec])
 }
 
 let index: Promise<Raw[]> | null = null
@@ -84,7 +112,7 @@ function putTrack(r: Raw, cat: CatalogContext): string {
     cover: art(r),
     color: colorFor(albumId(r)),
     album: { id: albumId(r), title: r.album },
-    lo: { id: r.id },
+    lo: { id: r.id, lossless: r.lossless, bits: r.bits ?? null, rate: r.rate ?? null, playable: playable(r.codec) },
   }
   return cat.putTrack(t)
 }
@@ -167,5 +195,9 @@ export async function search(q: string, cat: CatalogContext = defaultCatalog): P
 }
 
 export async function stream(t: Track): Promise<Stream> {
-  return { url: `${proxyBase()}/lo/${t.lo?.id ?? t.id}`, hls: false }
+  const id = t.lo?.id ?? t.id
+  // A codec the webview cannot decode is served as PCM WAV the app decoded once and keeps, so a
+  // lossless file is heard rather than skipped. Range still works, so seeking stays instant.
+  const route = t.lo && t.lo.playable === false ? 'lo-dec' : 'lo'
+  return { url: `${proxyBase()}/${route}/${id}`, hls: false }
 }

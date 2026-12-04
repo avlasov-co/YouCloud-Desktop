@@ -11,9 +11,12 @@ use futures_util::{future::BoxFuture, StreamExt};
 use http::{HeaderMap, HeaderValue};
 use tokio::sync::Notify;
 use youcloud_desktop::{
+    local_music::{self, Library},
+    logins::Logins,
     loopback::{self, Loopback},
     policy::Policy,
     relay::{Body, Relay, Reply, Upstream, UpstreamRequest},
+    spotify_audio::Spotify,
 };
 
 const APP: &str = "tauri://localhost";
@@ -39,8 +42,14 @@ fn ok(body: &'static str) -> Reply {
 async fn start(reply_for: impl Fn(&UpstreamRequest) -> Reply + Send + Sync + 'static) -> (Loopback, Arc<Mutex<Vec<UpstreamRequest>>>) {
     let calls = Arc::new(Mutex::new(Vec::new()));
     let relay = Relay::new(Policy::load(), Arc::new(Fake { calls: calls.clone(), reply_for: Box::new(reply_for) }), None);
-    let lb = loopback::start(Arc::new(relay), Arc::default(), vec![APP.to_owned()]).await.unwrap();
+    let lb = loopback::start(Arc::new(relay), Arc::default(), spotify(), Arc::new(Logins::default()), vec![APP.to_owned()]).await.unwrap();
     (lb, calls)
+}
+
+/// The built-in Spotify client, pointed at a scratch folder: with no token it declines every track,
+/// which is what the loopback is checked against here.
+fn spotify() -> Arc<Spotify> {
+    Spotify::new(std::env::temp_dir().join("youcloud-test-spotify"))
 }
 
 fn client() -> reqwest::Client {
@@ -161,4 +170,52 @@ async fn body_streams() {
     release.notify_one();
     let second = tokio::time::timeout(Duration::from_secs(2), chunks.next()).await.unwrap();
     assert_eq!(second.unwrap().unwrap(), Bytes::from_static(b"second"));
+}
+
+/// A loopback over a library of one file, so `lo/` and `lo-dec/` have something to serve.
+async fn start_with_library() -> (Loopback, String) {
+    let dir = tempfile::tempdir().unwrap();
+    let (home, music) = (dir.path().join("home"), dir.path().join("music"));
+    std::mem::forget(dir);
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(&music).unwrap();
+    let file = music.join("one.wav");
+    std::fs::write(&file, local_music::wav(2)).unwrap();
+    std::fs::write(home.join("local-music.json"), serde_json::to_vec(&serde_json::json!({ "folders": [music] })).unwrap()).unwrap();
+
+    let lib = std::sync::Arc::new(Library::default());
+    lib.load(home);
+    assert_eq!(lib.rescan().await, 1);
+    let relay = Relay::new(Policy::load(), Arc::new(Fake { calls: Default::default(), reply_for: Box::new(|_| ok("")) }), None);
+    let lb = loopback::start(Arc::new(relay), lib, spotify(), Arc::new(Logins::default()), vec![APP.to_owned()]).await.unwrap();
+    (lb, local_music::track_id(&file))
+}
+
+#[tokio::test]
+async fn local_files_stream_with_range() {
+    let (lb, id) = start_with_library().await;
+    let res = client().get(format!("{}/lo/{id}", lb.base)).header("origin", APP).send().await.unwrap();
+    assert_eq!(res.status(), 200);
+    assert_eq!(res.headers()["content-type"], "audio/wav");
+    assert_eq!(res.headers()["accept-ranges"], "bytes");
+    let part = client().get(format!("{}/lo/{id}", lb.base)).header("origin", APP).header("range", "bytes=0-99").send().await.unwrap();
+    assert_eq!(part.status(), 206);
+    assert_eq!(part.bytes().await.unwrap().len(), 100);
+}
+
+#[tokio::test]
+async fn a_decoded_track_is_served_as_wav_and_seeks() {
+    // The site asks for this when the webview has no decoder for the file's codec: the app's own
+    // PCM, served with Range so a seek is a byte range and not a second decode.
+    let (lb, id) = start_with_library().await;
+    let res = client().get(format!("{}/lo-dec/{id}", lb.base)).header("origin", APP).send().await.unwrap();
+    assert_eq!(res.status(), 200);
+    assert_eq!(res.headers()["content-type"], "audio/wav");
+    let bytes = res.bytes().await.unwrap();
+    assert_eq!(&bytes[0..4], b"RIFF");
+    assert_eq!(&bytes[8..12], b"WAVE");
+    let part = client().get(format!("{}/lo-dec/{id}", lb.base)).header("origin", APP).header("range", "bytes=44-107").send().await.unwrap();
+    assert_eq!(part.status(), 206);
+    assert_eq!(part.bytes().await.unwrap().len(), 64, "one second of 8 kHz mono 16-bit");
+    assert_eq!(client().get(format!("{}/lo-dec/lo:t:nope", lb.base)).header("origin", APP).send().await.unwrap().status(), 404);
 }

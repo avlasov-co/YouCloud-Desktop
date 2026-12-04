@@ -12,8 +12,11 @@
     "test:helper": "node scripts/helper-test.mjs",
     "test:hearing": "node scripts/hearing-test.mjs",
     "test:menu": "node scripts/track-menu-test.mjs",
+    "test:eq": "node scripts/equalizer-audio-test.mjs",
+    "test:sound": "node scripts/sound-card-test.mjs",
     "test:cache": "node scripts/home-cache-test.mjs && node scripts/home-cache-e2e-test.mjs",
-    "test:regressions": "node scripts/proxy-test.mjs && node scripts/apple-music-catalog-test.mjs && node scripts/apple-music-test.mjs && node scripts/local-music-test.mjs && node scripts/audio-match-golden-test.mjs && node scripts/desktop-host-test.mjs && node scripts/desktop-provider-test.mjs && node scripts/artist-follow-test.mjs && node scripts/soundcloud-challenge-test.mjs && node scripts/bridge-capabilities-test.mjs && node scripts/library-live-test.mjs"
+    "test:player": "node scripts/player-tools-test.mjs",
+    "test:regressions": "node scripts/player-tools-test.mjs && node scripts/proxy-test.mjs && node scripts/apple-music-catalog-test.mjs && node scripts/apple-music-test.mjs && node scripts/local-music-test.mjs && node scripts/audio-match-golden-test.mjs && node scripts/desktop-host-test.mjs && node scripts/desktop-provider-test.mjs && node scripts/artist-follow-test.mjs && node scripts/soundcloud-challenge-test.mjs && node scripts/bridge-capabilities-test.mjs && node scripts/library-live-test.mjs"
   },
   "dependencies": {
     "@material/material-color-utilities": "^0.4.0",

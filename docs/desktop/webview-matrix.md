@@ -20,7 +20,34 @@ server on `127.0.0.1` with Range and CORS for the app origin (plan decision D2).
 
 User agent on Linux: `Mozilla/5.0 (X11; Ubuntu; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/60.5 Safari/605.1.15`.
 
-Windows and macOS were not available in the workspace this was written in. CI (`.github/workflows/build-desktop.yml`) runs `desktop/spike/run.sh` on both and fails on any gating check.
+Windows has still not been run.
+
+## macOS, measured on a Mac
+
+`desktop/spike` was run here (macOS, WKWebView) and wrote `results-darwin.json`; `./run.sh` exits 0.
+The macOS column above still says "not run" and should be filled from that file. What it found:
+
+- `mp3`, `m4a`, `webm-opus` all play (`currentTime` ~1.05-1.10).
+- `seek` far ahead is fine: ~1.0 s, played to 480.6, and the far Range (`bytes=3833856-4800513`) was
+  requested on its own, so there is none of the sequential-download wait Linux has. The limitation
+  below is WebKitGTK-only.
+- `hls-native` works, where it does not on WebKitGTK: `canPlayType` answers and native playback
+  reached ~1.0.
+- `hls-js` MP3-in-TS and AAC report false: `Hls.isSupported()` is false because WKWebView has no MSE.
+  This is not a defect — `state.svelte.ts` already prefers native HLS and only builds an hls.js
+  instance when `canPlayType` for HLS comes back empty, so macOS plays playlists natively and never
+  asks hls.js. `run.sh` now gates HLS as a route (native *or* hls.js), the same way it gates the wave
+  as capture *or* element source; gating on hls.js by name failed macOS for something that works.
+- `loopback-from-app-origin` works: 206 from `tauri://localhost`.
+- `capture-stream` is absent, as on WebKitGTK, so `WAVE_VIA_SOURCE` is right for macOS too; the
+  `media-element-source` fallback measured fine (peak 0.127, context running).
+- `init-script-subframe` works.
+- `cookies` reports empty: Tauri's `cookies_for_url` finds nothing on macOS. The app does not use it
+  there — `desktop/src-tauri/src/cookies.rs` has a `#[cfg(target_os = "macos")]` path that reads the
+  WKWebView cookie store through `objc2` precisely because of this. So the spike was measuring an API
+  the app deliberately avoids, and `run.sh` now reports it as a note instead of gating on it. Whether
+  the macOS path itself returns the right cookies still wants a live sign-in check on a Mac; the spike
+  cannot show it, since it does not exercise that path.
 
 ## Switches for Task 4
 

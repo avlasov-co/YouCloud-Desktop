@@ -26,13 +26,13 @@ pub struct AppState {
     pub relay: Arc<Relay>,
     pub loopback: Loopback,
     pub bridge: Bridge,
-    pub logins: Logins,
+    pub logins: Arc<Logins>,
     pub services: Services,
     pub sc_pages: ScPages,
     pub helper: Helper,
     pub apple: AppleMusic,
     pub local: Arc<crate::local_music::Library>,
-    pub soloist: crate::soloist::Managed,
+    pub spotify: Arc<crate::spotify_audio::Spotify>,
 }
 
 /// Where the webviews keep their data: YOUCLOUD_PROFILE (tests), else Tauri's default. Every
@@ -109,19 +109,24 @@ pub fn run() {
         ])
         .setup(move |app| {
             let relay = Arc::new(Relay::new(Policy::load(), Arc::new(Reqwest::new()), Some(FALLBACK.into())));
+            let logins = Arc::new(Logins::default());
             // The listener's own files: folders and index in the config folder (a self-test's profile).
             let local = Arc::new(crate::local_music::Library::default());
             if let Some(home) = data_dir().or_else(|| app.path().app_config_dir().ok()) {
                 local.load(home);
             }
-            let loopback = tauri::async_runtime::block_on(loopback::start(relay.clone(), local.clone(), origins()))?;
+            // Spotify's own sound, made here: cached under the config folder next to the library index.
+            let spotify = crate::spotify_audio::Spotify::new(
+                data_dir().or_else(|| app.path().app_config_dir().ok()).unwrap_or_else(std::env::temp_dir),
+            );
+            let loopback = tauri::async_runtime::block_on(loopback::start(relay.clone(), local.clone(), spotify.clone(), logins.clone(), origins()))?;
             let services = if selftest.is_some() && std::env::var_os("YOUCLOUD_SELFTEST_FIXTURES").is_some() {
                 Services::fixture(&tauri::async_runtime::block_on(selftest::fixtures())?)
             } else {
                 // MusicKit's sign-in page is served by the loopback (apple_music::AUTH_PAGE).
                 Services { am_auth: format!("{}/am/auth", loopback.base).parse().ok(), ..Services::real() }
             };
-            app.manage(AppState { relay, loopback, bridge: Bridge::default(), logins: Logins::default(), services, sc_pages: ScPages::default(), helper: Helper::bundled(), apple: AppleMusic::default(), local: local.clone(), soloist: crate::soloist::Managed::default() });
+            app.manage(AppState { relay, loopback, bridge: Bridge::default(), logins, services, sc_pages: ScPages::default(), helper: Helper::bundled(), apple: AppleMusic::default(), local: local.clone(), spotify });
             // Files may have changed while the app was closed: the index catches up quietly.
             tauri::async_runtime::spawn(async move {
                 local.rescan().await;
@@ -147,7 +152,7 @@ pub fn run() {
         .expect("YouCloud failed to start")
         .run(|app, event| {
             if matches!(event, tauri::RunEvent::Exit) {
-                app.state::<AppState>().soloist.stop_on_exit();
+                crate::spotify_audio::prune(&app.state::<AppState>().spotify.cache_dir(), 2 << 30);
             }
         });
 }

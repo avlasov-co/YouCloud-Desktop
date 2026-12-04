@@ -23,7 +23,11 @@ import { HttpError } from './net'
 import * as yandex from './services/yandex'
 import { freshRadioTracks, radioEndType, radioHistory, radioQueue, rememberRadioTrack } from './radioHistory'
 import type { SpotifyAudioPriority } from './services/spotifyMatch'
-import { forgetSoloistOutput, playbackPort, soloistPosition, SpotifySession, type SoloistState } from './spotifySoloist'
+import * as audioGraph from './audioGraph'
+import * as xfade from './crossfade'
+import * as equalizer from './equalizer'
+import * as sleepTimer from './sleepTimer'
+import * as spotifyNative from './spotifyNative'
 import { reason, toast } from './toast.svelte'
 
 export type { SpotifyAudioPriority }
@@ -127,6 +131,204 @@ export function openPanel(panel: Panel) {
 
 // ------------------------------------------------------------------------------------ player
 
+// ------------------------------------------------------------------------------ equalizer
+
+/** The listener's own gains, and whether they do anything right now. */
+let eqGains = equalizer.load()
+export const equalizerOn = $state({ on: equalizer.isOn(eqGains) })
+
+/**
+ * Put the gains into the graph. Off, the sound is the file again, untouched; on, it goes through
+ * the context's float path, which is why it is only ever done when a band is actually moved.
+ */
+export function setEqualizer(gains: number[]) {
+  eqGains = gains.map(equalizer.clampDb)
+  equalizer.save(eqGains)
+  audioGraph.resume()
+  equalizerOn.on = equalizer.apply(eqGains)
+  // The track already playing has to hear it too, not only the next one: its element is routed
+  // here rather than waiting for the next load.
+  if (equalizerOn.on) equalize(audio, audio.currentSrc || audio.src)
+}
+
+export const equalizerGains = (): number[] => [...eqGains]
+
+/**
+ * With the equalizer on, [el] plays through the graph so its sound is the equalized one. Only
+ * where the page may read the media: routed into Web Audio, a stream that refuses the read would
+ * go silent for the listener, so there the equalizer simply does not apply to that track.
+ */
+function equalize(el: HTMLAudioElement, url: string) {
+  if (!equalizerOn.on || !readable(url)) return
+  audioGraph.resume()
+  if (audioGraph.running()) audioGraph.route(el)
+}
+
+// ------------------------------------------------------------------------------ crossfade
+
+/** How long the next track takes over from this one, in seconds; 0 is off. */
+let fadeSeconds = xfade.load()
+/** For the picker: what is set now, so the label can say it. */
+export const crossfade = $state({ seconds: fadeSeconds })
+
+export function setCrossfade(seconds: number) {
+  fadeSeconds = seconds
+  crossfade.seconds = seconds
+  xfade.save(seconds)
+  endFade()
+}
+
+/** The track coming next, as [next] would come to it, or null when the queue stops here. */
+function nextUp(): string | null {
+  if (player.index < player.queue.length - 1) return player.queue[player.index + 1]
+  if (player.repeat === 'all' && player.queue.length) return player.queue[0]
+  return null
+}
+
+/** A fade in progress: the next track's ready element, and when its ramp began. */
+let fade: { id: string; el: HTMLAudioElement; hls: Hls | null; stream: live.Stream | null; startedAt: number } | null = null
+
+function endFade() {
+  if (!fade) return
+  const { el, hls: h } = fade
+  fade = null
+  h?.destroy()
+  el.pause()
+  el.removeAttribute('src')
+  el.load()
+}
+
+/** Pause or resume both sides of a fade together: leaving one running would play a half-heard track. */
+function fadePause(pause: boolean) {
+  if (!fade) return
+  if (pause) fade.el.pause()
+  else void fade.el.play().catch(() => {})
+}
+
+/**
+ * The fade is over: the next track owns the output. The element was made by [sound], so its own
+ * handlers start counting as soon as [audio] points at it, which is the same promotion a prefetched
+ * track gets when it is simply jumped to.
+ */
+function finishFade() {
+  if (!fade) return
+  const { id, el, hls: h, stream } = fade
+  const leaving = currentTrack()
+  const old = audio
+  const oldHls = hls
+  fade = null
+  audio = el
+  hls = h
+  playingStream = stream
+  loaded = id
+  const at = player.queue.indexOf(id)
+  if (at >= 0) player.index = at
+  saveQueue()
+  setVolume()
+  player.duration = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : trackOf(id)?.duration ?? 0
+  oldHls?.destroy()
+  old.pause()
+  old.removeAttribute('src')
+  old.load()
+  player.position = el.currentTime
+  const promoted = trackOf(id)
+  if (promoted) mediaSession(promoted)
+  radioTold(leaving, 'trackFinished')
+  if (sleepTrackEnded()) {
+    audio.pause()
+    player.playing = false
+  }
+  refill()
+}
+
+/** One frame of a fade: both volumes, and whether it is over. */
+function stepFade(): void {
+  if (!fade) return
+  const f = xfade.fadeAt(fadeSeconds, (Date.now() - fade.startedAt) / 1000)
+  const volume = player.muted ? 0 : player.volume
+  audio.volume = volume * f.out
+  fade.el.volume = volume * f.in
+  if (xfade.fadeDone(f)) finishFade()
+}
+
+/** Start a fade when this track is close enough to its end and the next one is ready to be heard. */
+function maybeFade(): void {
+  if (fade || !fadeSeconds || player.live || player.loading || silent) return
+  const id = nextUp()
+  if (!id) return
+  const ready = ahead.get(id)
+  if (!ready?.el || ready.el.readyState < 3) return
+  const left = player.duration - player.position
+  if (!xfade.shouldStart(fadeSeconds, left, true, player.live)) return
+  const el = ready.el
+  if (ahead.get(id) === ready) ahead.delete(id)
+  fade = { id, el, hls: ready.hls, stream: ready.stream, startedAt: Date.now() }
+  el.volume = 0
+  void el.play().catch(() => endFade())
+}
+
+// ------------------------------------------------------------------------------ sleep timer
+
+/** What the listener asked for, and what is left of it, for the label. */
+let sleepState = sleepTimer.load()
+export const sleep = $state({
+  mode: sleepState.mode as sleepTimer.SleepMode,
+  /** Seconds left on a time timer, tracks left on a track timer, null with no timer. */
+  left: null as number | null,
+})
+
+function showSleep() {
+  sleep.mode = sleepState.mode
+  sleep.left = sleepState.mode === 'time' ? sleepTimer.remaining(sleepState, Date.now()) : sleepTimer.tracksLeft(sleepState)
+}
+
+export function setSleepMinutes(minutes: number) {
+  sleepState = sleepTimer.startMinutes(minutes, Date.now())
+  sleepTimer.save(sleepState)
+  showSleep()
+}
+
+export function setSleepTracks(count: number) {
+  sleepState = sleepTimer.startTracks(count)
+  sleepTimer.save(sleepState)
+  showSleep()
+}
+
+export function clearSleep() {
+  sleepState = sleepTimer.OFF
+  sleepTimer.save(sleepState)
+  showSleep()
+}
+
+showSleep()
+
+/** Once a second: a time timer runs on the clock, not on what plays, so an hour means an hour. */
+setInterval(() => {
+  if (sleepState.mode === 'time') {
+    showSleep()
+    if (sleepTimer.tick(sleepState, Date.now())) {
+      clearSleep()
+      if (player.playing) toggle()
+      toast(tr('Таймер сна сработал'))
+    }
+  }
+}, 1000)
+
+/** A track ended by itself: the last one the timer asked for stops the queue. */
+function sleepTrackEnded(): boolean {
+  if (sleepState.mode !== 'tracks') return false
+  const r = sleepTimer.trackFinished(sleepState)
+  sleepState = r.state
+  sleepTimer.save(sleepState)
+  showSleep()
+  if (r.stop) {
+    clearSleep()
+    toast(tr('Таймер сна сработал'))
+  }
+  return r.stop
+}
+
+
 /** A radio that keeps the queue going: Yandex's Rotor session, Multi-Service Wave across all
  *  connected services, or the tracks related to the last (SoundCloud/YouTube/Spotify). */
 export type Radio =
@@ -154,9 +356,6 @@ export const player = $state({
   seeks: 0,
   /** What plays is a broadcast: no length, no seeking — «В эфире» where the progress is. */
   live: false,
-  providerAd: false,
-  spotifyActive: false,
-  spotifyActions: [] as string[],
 })
 
 export const currentTrack = (): Track | undefined => (player.queue.length ? trackOf(player.queue[player.index]) : undefined)
@@ -176,8 +375,6 @@ let wantPlay = false
 let transport = 0
 /** When the playing <audio> was paused last: a broadcast paused for long is joined anew. */
 let pausedAt = 0
-let spotifySession: SpotifySession | null = null
-let spotifyState: SoloistState | null = null
 let volumeTimer: ReturnType<typeof setTimeout> | undefined
 
 /**
@@ -220,7 +417,14 @@ function sound(): HTMLAudioElement {
   })
   on('seeking', () => listenClock(false))
   on('seeked', () => listenClock())
-  on('ended', () => next(true))
+  on('ended', () => {
+    // Mid-fade, this track's end is the fade's end: the next one is already sounding.
+    if (fade) {
+      finishFade()
+      return
+    }
+    if (!sleepTrackEnded()) next(true)
+  })
   on('error', () => {
     const t = currentTrack()
     if (t && loaded === t.id && !hls) recover(t, new Error(el.error?.code === 4 ? tr('сервис не отдал звук по ссылке') : tr('поток оборвался')))
@@ -233,12 +437,6 @@ function setVolume() {
   const volume = player.muted ? 0 : player.volume
   audio.volume = volume
   clearTimeout(volumeTimer)
-  const session = spotifySession
-  if (session) {
-    volumeTimer = setTimeout(() => {
-      if (spotifySession === session) void session.command('volume', { value: String(Math.round(volume * 100)) }).catch(() => {})
-    }, 120)
-  }
 }
 
 /** Puts [s] into [el]: through hls.js where the browser doesn't play HLS itself, or where its pieces
@@ -279,6 +477,7 @@ function attach(el: HTMLAudioElement, s: live.Stream, startAt: number, fatal: (e
   // Asked for in CORS where that is allowed, so the full player's wave may hear it (lib/hearing.ts).
   el.crossOrigin = readable(url) ? 'anonymous' : null
   el.src = url
+  equalize(el, url)
   if (startAt) el.currentTime = startAt
   return null
 }
@@ -292,152 +491,22 @@ function detach() {
   loaded = null
 }
 
-/** Use Spotify's current item after the requested track has started. Spotify owns its queue and
- *  can also change the item from another Connect controller. */
-function showSpotifyItem(snapshot: SoloistState) {
-  const item = snapshot.item
-  const id = item?.uri?.match(/^spotify:track:([a-z\d]{22})$/i)?.[1]
-  if (!id || item?.entity_type !== 'track') return
-  const catalogId = `sp:t:${id}`
-  if (!trackOf(catalogId)) {
-    const meta = item.decorations
-    putTrack({
-      id: catalogId,
-      service: 'sp',
-      title: meta?.identity?.name || 'Spotify',
-      artists: (meta?.creators ?? []).flatMap((creator) => {
-        const name = creator.entity?.decorations?.identity?.name
-        return name ? [{ id: `sp:n:${name}`, name }] : []
-      }),
-      color: colorFor(catalogId),
-      cover: meta?.visual_identity?.cover?.[0]?.url,
-      duration: (meta?.playback?.duration_ms ?? 0) / 1000,
-      sp: { id, uri: `spotify:track:${id}` },
-      link: `https://open.spotify.com/track/${id}`,
-    })
-  }
-  if (currentTrack()?.id === catalogId) return
-  const index = player.queue.indexOf(catalogId)
-  if (index >= 0) player.index = index
-  else {
-    player.queue = [...player.queue, catalogId]
-    player.index = player.queue.length - 1
-  }
-  const track = trackOf(catalogId)
-  player.duration = track.duration
-  mediaSession(track)
-  saveQueue()
-}
-
-async function playSpotify(t: Track, uri: string, startAt: number, seq: number) {
-  const port = await playbackPort()
-  if (seq !== loadSeq) return
-  let until = Date.now() + 8_000
-  let heard = false
-  const session = new SpotifySession(port, (snapshot) => {
-    if (seq !== loadSeq || spotifySession !== session) return
-    const previous = spotifyState
-    spotifyState = snapshot
-    player.spotifyActions = Object.keys(snapshot.available_actions ?? {})
-    player.providerAd = snapshot.is_active && snapshot.item?.entity_type === 'ad'
-    if (player.providerAd) {
-      until = Date.now() + 8_000
-      player.playing = player.loading = false
-      tellSession()
-      return
-    }
-    if (!heard) {
-      if (snapshot.is_active && snapshot.item?.entity_type === 'track' && snapshot.item.uri === uri && snapshot.status === 'playing') {
-        heard = true
-        if (startAt && snapshot.available_actions?.seek) {
-          void session.command('seek', { value: String(Math.round(startAt * 1000)) }).catch(() => {})
-        }
-      } else {
-        if (Date.now() >= until) {
-          failed(t, new Error(tr('Spotify не начал воспроизведение выбранного трека')))
-          void session.stop().then(() => clearSpotifySession(session)).catch(() => {})
-        }
-        return
-      }
-    }
-    const ended = snapshot.is_active && previous?.status === 'playing' && player.duration > 0 && player.position >= player.duration - 2
-      && (snapshot.status === 'idle' || snapshot.item?.uri !== previous.item?.uri)
-    const nextTrack = trackOf(player.queue[player.index + 1])
-    if (ended && nextTrack && (snapshot.status === 'idle' || nextTrack.sp?.uri !== snapshot.item?.uri)) {
-      next(true)
-      return
-    }
-    if (snapshot.is_active) showSpotifyItem(snapshot)
-    const length = snapshot.item?.decorations?.playback?.duration_ms
-    if (typeof length === 'number' && length > 0) player.duration = length / 1000
-    const position = soloistPosition(snapshot, player.duration)
-    if (position !== undefined) {
-      player.position = position
-      remember('position', Math.floor(player.position))
-    }
-    player.playing = snapshot.is_active && snapshot.status === 'playing'
-    player.loading = snapshot.is_active && snapshot.status === 'buffering'
-    tellSession()
-  }, (error) => {
-    if (seq === loadSeq && spotifySession === session) {
-      spotifyState = null
-      player.spotifyActions = []
-      player.providerAd = false
-      failed(currentTrack() ?? t, error)
-    }
-  })
-  spotifySession = session
-  player.spotifyActive = true
-  try {
-    await session.start(uri)
-  } catch (error) {
-    if (!session.ownsPlayback) clearSpotifySession(session)
-    throw error
-  }
-  if (seq === loadSeq) setVolume()
-}
-
-function spotifyControl(op: 'resume' | 'pause' | 'next' | 'previous' | 'seek', value?: number) {
-  const session = spotifySession
-  if (!session) return
-  void session.command(op, value === undefined ? {} : { value: String(value) }).catch((error) => {
-    if (spotifySession === session) toast(reason(error))
-  })
-}
-
-function clearSpotifySession(session: SpotifySession) {
-  if (spotifySession !== session) return
-  spotifySession = null
-  spotifyState = null
-  player.spotifyActive = false
-  player.spotifyActions = []
-  player.providerAd = false
-}
-
-export async function disconnectSpotifyOutput(stoppedByListener = false) {
-  if (currentTrack()?.service === 'sp') {
-    loadSeq++
-    player.loading = false
-  }
-  const previous = spotifySession ?? SpotifySession.recover()
-  if (previous) {
-    spotifySession = previous
-    if (stoppedByListener) previous.abandonStopped()
-    else await previous.stop()
-    clearSpotifySession(previous)
-    player.loading = player.playing = false
-  }
-  forgetSoloistOutput()
+/** Re-asks where the playing Spotify track's sound comes from: the built-in client and the
+ *  matched-audio route are chosen per track, so switching one off mid-track takes effect at once. */
+export function resyncSpotifySource() {
+  if (currentTrack()?.service !== 'sp') return
+  void loadCurrent(wantPlay || player.playing, player.position)
 }
 
 async function loadCurrent(autoplay: boolean, startAt = 0, retry = 0, source?: () => Promise<live.Stream>) {
   const t = currentTrack()
   const seq = ++loadSeq
+  // The listener skipped ahead, or the track failed: a fade that was on its way is off with it.
+  endFade()
   attempt = retry
   wantPlay = autoplay
   playingStream = null
   detach()
-  player.providerAd = false
   player.playing = false
   silent = false
   player.live = !!t?.live
@@ -446,13 +515,6 @@ async function loadCurrent(autoplay: boolean, startAt = 0, retry = 0, source?: (
   player.loading = !!t
   if (t) mediaSession(t)
   try {
-    const previous = spotifySession ?? (desktopHost() ? SpotifySession.recover() : null)
-    if (previous) {
-      spotifySession = previous
-      await previous.stop()
-      clearSpotifySession(previous)
-      if (seq !== loadSeq) return
-    }
     if (!t) return
     const ready = retry ? null : take(t.id)
     if (ready && (await takeOver(ready, startAt, autoplay, seq))) return
@@ -463,11 +525,6 @@ async function loadCurrent(autoplay: boolean, startAt = 0, retry = 0, source?: (
       silent = true
       player.loading = false
       player.playing = autoplay
-      return
-    }
-    if ('provider' in s) {
-      if (autoplay) await playSpotify(t, s.uri, startAt, seq)
-      else player.loading = false
       return
     }
     // Whether it is a broadcast is known for sure once its sound is found.
@@ -693,7 +750,6 @@ $effect.root(() => {
 export function playQueue(ids: string[], start = 0, context = '', contextId: string | null = null, radio: Radio | null = null, wave = false) {
   if (!ids.length) return
   const index = Math.max(0, Math.min(start, ids.length - 1))
-  if (player.providerAd && trackOf(ids[index])?.service === 'sp') return
   radioTold(currentTrack(), 'skip')
   radioRequest++
   transport++
@@ -725,12 +781,6 @@ export function toggle() {
   transport++
   const t = currentTrack()
   if (!t) return
-  if (spotifySession && t.service === 'sp') {
-    if (player.providerAd) return
-    if (spotifyState) spotifyControl(player.playing || player.loading ? 'pause' : 'resume')
-    else if (!player.loading) void loadCurrent(true, player.position)
-    return
-  }
   if (silent) {
     player.playing = !player.playing
     return
@@ -746,7 +796,11 @@ export function toggle() {
       return
     }
     audio.play().catch((e) => failed(t, e))
-  } else audio.pause()
+    fadePause(false)
+  } else {
+    audio.pause()
+    fadePause(true)
+  }
 }
 
 /** The next track; [disliked], the one left was disliked — the radio heard that, not a skip. */
@@ -754,12 +808,6 @@ export function next(auto = false, disliked = false) {
   const intent = ++transport
   const t = currentTrack()
   if (!t) return
-  if (spotifySession && t.service === 'sp') {
-    if (player.providerAd || (!auto && !player.spotifyActions.includes('skip_next'))) return
-    if (player.index + 1 < player.queue.length) jump(player.index + 1)
-    else if (!auto) spotifyControl('next')
-    return
-  }
   // A broadcast that ended can't be played again: the next one comes.
   if (auto && player.repeat === 'one' && !player.live) {
     radioTold(t, 'trackFinished')
@@ -798,12 +846,6 @@ export function next(auto = false, disliked = false) {
 
 export function prev() {
   transport++
-  if (spotifySession && currentTrack()?.service === 'sp') {
-    if (player.providerAd || !player.spotifyActions.includes('skip_prev')) return
-    if (player.index > 0 && player.position <= 3) jump(player.index - 1)
-    else spotifyControl('previous')
-    return
-  }
   if (player.position > 3) {
     seek(0)
     return
@@ -818,7 +860,6 @@ export function prev() {
 /** Plays the queue's [index]th track. */
 export function jump(index: number) {
   if (index < 0 || index >= player.queue.length || index === player.index) return
-  if (player.providerAd && trackOf(player.queue[index])?.service === 'sp') return
   transport++
   radioTold(currentTrack(), 'skip')
   player.index = index
@@ -831,17 +872,12 @@ export function seek(seconds: number) {
   // A broadcast has nowhere to go: it plays as it happens.
   if (player.live) return
   const s = Math.max(0, Math.min(player.duration || currentTrack()?.duration || 0, seconds))
-  if (spotifySession && currentTrack()?.service === 'sp') {
-    if (!player.providerAd) spotifyControl('seek', Math.round(s * 1000))
-    return
-  }
   player.position = s
   player.seeks++
   if (!silent && loaded) audio.currentTime = s
 }
 
 export function cycleRepeat() {
-  if (player.spotifyActive) return
   player.repeat = player.repeat === 'off' ? 'all' : player.repeat === 'all' ? 'one' : 'off'
 }
 
@@ -855,7 +891,7 @@ let unshuffled: string[] | null = null
  * the end.
  */
 export function toggleShuffle() {
-  if (player.radio || player.spotifyActive) return
+  if (player.radio) return
   player.shuffle = !player.shuffle
   if (player.shuffle) {
     unshuffled = [...player.queue]
@@ -884,13 +920,15 @@ export function toggleShuffle() {
 let last = 0
 let ticking = false
 function tick(now: number) {
-  if (!player.playing || spotifySession) {
+  if (!player.playing) {
     ticking = false
     last = 0
     return
   }
   if (!silent && loaded && !audio.paused && !audio.seeking) {
     player.position = audio.currentTime
+    maybeFade()
+    stepFade()
   } else if (silent) {
     player.position += last ? (now - last) / 1000 : 0
     if (player.position >= (currentTrack()?.duration ?? 0)) next(true)
@@ -1544,18 +1582,6 @@ if ('mediaSession' in navigator) {
 function tellSession() {
   if (!('mediaSession' in navigator)) return
   const ms = navigator.mediaSession
-  if (spotifySession) {
-    ms.playbackState = player.playing || player.providerAd ? 'playing' : 'paused'
-    try {
-      if (player.providerAd) ms.setPositionState()
-      else if (Number.isFinite(player.duration) && player.duration > 0) {
-        ms.setPositionState({ duration: player.duration, position: Math.min(player.position, player.duration), playbackRate: 1 })
-      }
-    } catch {
-      // Some webviews only expose a subset of Media Session.
-    }
-    return
-  }
   ms.playbackState = audio.paused ? 'paused' : 'playing'
   if (!Number.isFinite(audio.duration) || audio.duration <= 0) return
   try {

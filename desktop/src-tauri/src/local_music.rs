@@ -53,6 +53,19 @@ pub struct LocalTrack {
     /// Seconds since the epoch; with [size], what says the file is unchanged.
     pub mtime: u64,
     pub size: u64,
+    /// What the file's own header says, read by [crate::audio_decode::probe] rather than guessed
+    /// from the extension: an .m4a holds either lossy AAC or lossless ALAC. Defaults keep a cache
+    /// written before these existed readable.
+    #[serde(default)]
+    pub codec: String,
+    #[serde(default)]
+    pub lossless: bool,
+    #[serde(default)]
+    pub bits: Option<u32>,
+    #[serde(default)]
+    pub rate: Option<u32>,
+    #[serde(default)]
+    pub channels: Option<u16>,
 }
 
 /// [path]'s id: FNV-1a 64 of its bytes, the same every run.
@@ -160,8 +173,22 @@ fn read(path: PathBuf, mtime: u64, size: u64, cover: Option<PathBuf>) -> LocalTr
         art: cover.clone().map(Art::File).unwrap_or(Art::None),
         mtime,
         size,
+        codec: String::new(),
+        lossless: false,
+        bits: None,
+        rate: None,
+        channels: None,
         path,
     };
+    // lofty reads tags; Symphonia reads the stream itself, which is where the codec, the rate and
+    // the bit depth actually live. A file either can be read without the other.
+    if let Some(info) = crate::audio_decode::probe(&t.path) {
+        t.codec = info.codec;
+        t.lossless = info.lossless;
+        t.bits = info.bits;
+        t.rate = info.sample_rate;
+        t.channels = info.channels;
+    }
     // A file lofty can't read still plays, if the webview can: it is listed by its name.
     let Ok(file) = lofty::read_from_path(&t.path) else { return t };
     t.duration_ms = file.properties().duration().as_millis() as u64;
@@ -266,6 +293,10 @@ struct Saved {
 
 const FOLDERS_FILE: &str = "local-music.json";
 const CACHE_FILE: &str = "local-library.json";
+/// Decoded PCM lives in `decoded/` beside those, and is thrown away oldest-first past this. A
+/// decoded 24-bit/96 kHz track is hundreds of megabytes, so the cache is a cache and not a copy of
+/// the library.
+const MAX_DECODED: u64 = 4 << 30;
 
 impl Library {
     /// The track [id] names, if it is in the library.
@@ -311,6 +342,22 @@ impl Library {
         n
     }
 
+    /// Where decoded PCM is kept, once the app knows its folder.
+    fn decode_dir(&self) -> Option<PathBuf> {
+        Some(self.home.lock().unwrap().clone()?.join("decoded"))
+    }
+
+    /// The track [id] as PCM WAV: what a webview without the file's codec plays instead, so a
+    /// lossless file is heard rather than skipped. The decode is kept, so seeking costs nothing.
+    pub fn decode(&self, id: &str) -> Option<PathBuf> {
+        let t = self.get(id)?;
+        let dir = self.decode_dir()?;
+        // Track ids hold colons, which a Windows filename cannot.
+        let out = crate::audio_decode::decode_to_wav(&t.path, &dir, &t.id.replace(':', "-")).ok()?;
+        prune_decoded(&dir, MAX_DECODED, &out.path);
+        Some(out.path)
+    }
+
     fn summary(&self) -> Value {
         let mut list: Vec<LocalTrack> = self.tracks.read().unwrap().values().cloned().collect();
         list.sort_by(|a, b| a.path.cmp(&b.path));
@@ -321,10 +368,42 @@ impl Library {
                     "id": t.id, "title": t.title, "artists": t.artists, "album": t.album, "albumArtist": t.album_artist,
                     "trackNo": t.track_no, "discNo": t.disc_no, "year": t.year,
                     "duration": (t.duration_ms + 500) / 1000, "added": t.mtime, "art": t.art != Art::None,
+                    "codec": t.codec, "lossless": t.lossless, "bits": t.bits, "rate": t.rate, "channels": t.channels,
                 })
             })
             .collect();
         serde_json::json!({ "tracks": tracks })
+    }
+}
+
+/// Deletes the oldest decodes until the cache fits in [max] bytes, never touching [keep]: the one
+/// just asked for may be an old cache hit, and deleting it would fail the play it exists to serve.
+fn prune_decoded(dir: &Path, max: u64, keep: &Path) {
+    let Ok(entries) = fs::read_dir(dir) else { return };
+    let mut files: Vec<(u64, PathBuf, u64)> = entries
+        .flatten()
+        .filter_map(|e| {
+            let path = e.path();
+            if path.extension().and_then(|s| s.to_str()) != Some("wav") {
+                return None;
+            }
+            if path == keep {
+                return None;
+            }
+            let meta = e.metadata().ok()?;
+            let when = meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0);
+            Some((when, path, meta.len()))
+        })
+        .collect();
+    files.sort();
+    let mut total: u64 = files.iter().map(|f| f.2).sum();
+    for (_, path, len) in files {
+        if total <= max {
+            break;
+        }
+        if fs::remove_file(&path).is_ok() {
+            total -= len;
+        }
     }
 }
 

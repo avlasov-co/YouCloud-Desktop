@@ -184,6 +184,7 @@ function loadStack({ idb, scAuth = null, yaAuth = null, spAuth = null, lang = 'r
       if (id.endsWith('/soundcloudChallenge.svelte')) return { challengeUrl: () => null, solveSoundCloud: async () => false, soundCloudSetup() {} }
       if (id.endsWith('/state.svelte') || id === './state.svelte') return { markLiked: (ids) => markedLiked.push(...ids) }
       if (id.endsWith('/toast.svelte') || id === './toast.svelte') return { reason: String, toast: () => {} }
+      if (id.endsWith('/spotifyNative') || id === './spotifyNative') return { enabled: () => false, tried: () => false }
       if (id.endsWith('/mock') || id === './mock') return { tracksOfArtist: () => [], releasesOf: () => [], similarTo: () => [] }
       if (id === 'svelte') return { onDestroy: () => {}, untrack: (fn) => fn() }
       throw new Error(`unexpected require(${id}) from ${relPath}`)

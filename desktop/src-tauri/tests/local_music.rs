@@ -4,7 +4,7 @@
 use std::{collections::HashMap, fs, path::Path};
 
 use lofty::{config::WriteOptions, prelude::*, tag::{Tag, TagType}};
-use youcloud_desktop::local_music::{parse_range, scan, track_id, valid_folder, wav, Art};
+use youcloud_desktop::local_music::{parse_range, scan, track_id, valid_folder, wav, Art, Library};
 
 /// A silent PCM WAV of [secs] seconds, tagged with what's given.
 fn song(path: &Path, secs: u32, title: Option<&str>, artist: Option<&str>, album: Option<&str>, track: Option<u32>) {
@@ -111,4 +111,52 @@ fn folders_are_checked() {
     let file = dir.path().join("f.wav");
     fs::write(&file, wav(1)).unwrap();
     assert!(valid_folder(&file).is_err(), "a file isn't a folder");
+}
+
+#[test]
+fn a_scan_says_what_the_file_actually_is() {
+    // The badge and the decode decision read the header, not the extension, so a plain PCM WAV has
+    // to come out of the scan as PCM and lossless rather than as an unknown file.
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    song(&root.join("Band/LP/01 one.wav"), 3, Some("One"), Some("Band"), Some("LP"), Some(1));
+
+    let found = scan(&[root.to_path_buf()], &HashMap::new());
+    assert_eq!(found.len(), 1);
+    let t = &found[0];
+    assert_eq!(t.codec, "pcm", "a WAV holds uncompressed PCM");
+    assert!(t.lossless, "uncompressed PCM loses nothing");
+    assert_eq!(t.bits, Some(16));
+    assert_eq!(t.rate, Some(8_000), "the WAV helper writes 8 kHz");
+    assert_eq!(t.channels, Some(1));
+}
+
+#[tokio::test]
+async fn a_track_decodes_to_a_wav_the_loopback_can_serve() {
+    // `lo-dec/<id>` asks for this: the file's own PCM, kept so a seek costs nothing.
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let music = dir.path().join("music");
+    fs::create_dir_all(&music).unwrap();
+    let file = music.join("one.wav");
+    fs::write(&file, wav(2)).unwrap();
+
+    fs::create_dir_all(&home).unwrap();
+    fs::write(home.join("local-music.json"), serde_json::to_vec(&serde_json::json!({ "folders": [music] })).unwrap()).unwrap();
+    let lib = std::sync::Arc::new(Library::default());
+    lib.load(home);
+    assert_eq!(lib.rescan().await, 1, "the folder is indexed");
+
+    let id = track_id(&file);
+    let track = lib.get(&id).expect("the indexed track");
+    assert!(track.lossless, "a WAV is lossless, so the site knows to ask for the decode only when the webview lacks PCM");
+    let wav_path = lib.decode(&id).expect("a decode");
+    assert_eq!(wav_path.extension().and_then(|s| s.to_str()), Some("wav"));
+    let bytes = fs::read(&wav_path).unwrap();
+    assert_eq!(&bytes[0..4], b"RIFF");
+    assert_eq!(&bytes[8..12], b"WAVE");
+    assert!(bytes.len() > 44, "there is sound after the header");
+    // Asking again takes the cache: the same file, not a second copy.
+    assert_eq!(lib.decode(&id).unwrap(), wav_path);
+    assert!(lib.decode("lo:t:does-not-exist").is_none(), "an unknown id decodes to nothing");
 }

@@ -36,8 +36,23 @@ sha1 = "0.10"
 base64 = "0.22"
 time = "0.3"
 lofty = "0.25.5"
+# Decode the listener's own lossless files (ALAC, FLAC) to PCM where the webview lacks the codec.
+# MPL-2.0: a dependency only, no code copied; see licenses/Symphonia-MPL-2.0.txt.
+symphonia = { version = "0.6.1", default-features = false, features = ["flac", "alac", "isomp4", "wav", "pcm", "ogg", "vorbis", "mp3", "aac", "adpcm"] }
+# The listener's own Spotify session, played inside this app: the legacy access-point protocol, the
+# track's key, and its AES-CTR audio. MIT, dependencies only. No audio backend: the bytes are
+# decrypted here and handed to the webview, which already knows how to play them.
+librespot-core = "0.8.0"
+librespot-audio = "0.8.0"
+librespot-metadata = "0.8.0"
+librespot-oauth = "0.8.0"
+
+# librespot 0.8.0's build script fails when vergen and vergen-gitcl resolve to two different
+# vergen-lib copies; pinning vergen leaves one. Drop when librespot narrows its own range.
+vergen = "=9.0.6"
 
 [dev-dependencies]
+log = "0.4"
 tempfile = "3.27.0"
 tokio = { version = "1", features = ["full"] }
 

@@ -192,7 +192,7 @@ function explain(error: string): string {
 /** One of the extension's own asks: 'sc-token' (SoundCloud's session cookie), 'sc-renew' (a token
  *  other than [args].stale, soundcloud.com's session renewed), 'sc-login', 'ya-login'. */
 export async function extensionCall<T = unknown>(
-  name: 'sc-token' | 'sc-renew' | 'sc-login' | 'sc-request' | 'sc-captcha' | 'ya-login' | 'yt-account' | 'yt-login' | 'yt-cookies' | 'sp-token' | 'sp-renew' | 'sp-login' | 'helper' | 'am-login' | 'am-cookie' | 'lo-library' | 'lo-folders' | 'lo-add-folder' | 'lo-remove-folder' | 'lo-scan' | 'soloist',
+  name: 'sc-token' | 'sc-renew' | 'sc-login' | 'sc-request' | 'sc-captcha' | 'ya-login' | 'yt-account' | 'yt-login' | 'yt-cookies' | 'sp-token' | 'sp-renew' | 'sp-login' | 'helper' | 'am-login' | 'am-cookie' | 'lo-library' | 'lo-folders' | 'lo-add-folder' | 'lo-remove-folder' | 'lo-scan' | 'sp-native',
   timeoutMs = 10_000,
   args?: Record<string, string>,
 ): Promise<T> {
@@ -209,7 +209,7 @@ export async function extensionCall<T = unknown>(
     }, timeoutMs)
     waiting.set(id, (answer) => {
       clearTimeout(timer)
-      if (answer.error) reject(new Error(name === 'soloist' ? answer.error : explain(answer.error)))
+      if (answer.error) reject(new Error(explain(answer.error)))
       else resolve(answer.value as T)
     })
     post({ kind: 'call', id, name, args })

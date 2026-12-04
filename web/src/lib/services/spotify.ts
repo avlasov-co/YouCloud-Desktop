@@ -22,6 +22,7 @@ import {
   type TrackSet,
 } from '../catalog'
 import { desktopHost, extension, extensionCall, spotifySupported } from '../extension'
+import { enabled as nativeEnabled, tried as nativeTried } from '../spotifyNative'
 import type { ArtistPage, LibraryOptions, LibraryPage, ResultPage, SearchResult, SearchSection, Section, Stream } from '../live'
 import { at, getJson, getText, HttpError, postJson } from '../net'
 import { toast } from '../toast.svelte'
@@ -1068,7 +1069,12 @@ export const streamFailed = (track: Track): boolean => findAudioFailed(track)
 export const clearAudioCache = (): void => clearMatchCache()
 
 export function showPlayingVariant(trackId: string) {
-  const label = desktopHost() ? 'Spotify Soloist' : (playingVariant(trackId) ?? tr('Вариант ещё подбирается…'))
+  // On the desktop the sound is either Spotify's own, decrypted in this app, or a match on another
+  // service; the second window that used to be named here is gone.
+  const native = desktopHost() && nativeEnabled() && !nativeTried(trackId)
+  const label = native
+    ? tr('Spotify (в этом приложении)')
+    : (playingVariant(trackId) ?? tr('Вариант ещё подбирается…'))
   toast(tr('Источник Spotify: %s', label))
 }
 

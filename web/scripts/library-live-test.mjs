@@ -66,6 +66,7 @@ const spotifyAccounts = { sp: firstAccount }
 let sendRenewal
 const waitForRenewal = () => new Promise((resolve) => { sendRenewal = resolve })
 const spotify = moduleFrom('../src/lib/services/spotify.ts', {
+  '../spotifyNative': { enabled: () => false, tried: () => false },
   '../i18n.svelte': { tr },
   '../catalog': spotifyCatalog,
   '../accounts.svelte': { accounts: spotifyAccounts, setSpotify: (account) => { spotifyAccounts.sp = account } },

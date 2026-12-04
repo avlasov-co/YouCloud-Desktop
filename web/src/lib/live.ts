@@ -4,7 +4,7 @@
 import { tr } from './i18n.svelte'
 import { accounts } from './accounts.svelte'
 import { artist, defaultCatalog, serviceOf, track, type CatalogContext, type Service, type Track, type TrackSet } from './catalog'
-import { desktopHost } from './extension'
+import { desktopHost, proxyBase } from './extension'
 import { invalidateServiceHomeCache } from './homeCache'
 import * as mock from './mock'
 import { clearPageCache, getCachedArtist, getCachedSet, putCachedArtist, putCachedSet } from './pageCache'
@@ -12,6 +12,7 @@ import * as applemusic from './services/applemusic'
 import * as local from './services/local'
 import * as soundcloud from './services/soundcloud'
 import * as spotify from './services/spotify'
+import * as spotifyNative from './spotifyNative'
 import * as yandex from './services/yandex'
 import * as youtube from './services/youtube'
 
@@ -285,21 +286,28 @@ export function dislike(t: Track): Promise<void> | false {
 }
 
 /** Where a track's sound is; [hls], an HLS playlist; [live], a broadcast's, with no length or end;
- *  [bridge], its playlist and pieces fetched through the extension (see hlsBridge.ts). */
+ *  [bridge], its playlist and pieces fetched through the extension (see hlsBridge.ts); [next], the
+ *  other way to get sound for this track, tried when this one fails. */
 export type Stream = { url: string; hls: boolean; live?: boolean; bridge?: boolean; preview?: boolean; next?: () => Promise<Stream> }
-export type ProviderStream = { provider: 'spotify'; uri: string }
 
+/** Spotify and Apple Music are played by the desktop app itself, not by the page. */
 export function usesDesktopProvider(t?: Track): boolean {
   return !!t && (t.service === 'sp' || t.service === 'am') && desktopHost()
 }
 
 /** Where the track's sound is, or null for the design's stand-in tracks, which have none. */
-export async function stream(t: Track): Promise<Stream | ProviderStream | null> {
+export async function stream(t: Track): Promise<Stream | null> {
   if (usesDesktopProvider(t)) {
     if (t.service === 'am') throw new Error(tr('Воспроизведение Apple Music без потерь пока недоступно в этом приложении'))
     const id = t.sp?.id
     if (!id || !/^[a-z\d]{22}$/i.test(id)) throw new Error(tr('У трека нет действительного идентификатора Spotify'))
-    return { provider: 'spotify', uri: `spotify:track:${id}` }
+    // The app decrypts Spotify's own file and serves it from its loopback. Where it cannot — a free
+    // account has no stream an app may play, or Spotify has no file this webview plays — the sound
+    // matched through the other services is tried next, exactly as before the built-in client.
+    if (spotifyNative.enabled() && !spotifyNative.tried(id)) {
+      return { url: `${proxyBase()}/sp/${id}`, hls: false, next: () => spotify.stream(t) }
+    }
+    return spotify.stream(t)
   }
   if (t.sc) return soundcloud.stream(t)
   if (t.ya) return { url: await yandex.stream(t), hls: false }

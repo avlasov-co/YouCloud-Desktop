@@ -8,7 +8,7 @@
 //! Only the app may use it: the path carries a token made new each launch, the Host must be this
 //! address (no DNS rebinding), and an Origin, when there is one, must be the app's.
 
-use std::{io, net::SocketAddr, sync::Arc};
+use std::{io, net::SocketAddr, path::Path, sync::Arc};
 
 use axum::{
     body::Body as AxumBody,
@@ -22,6 +22,7 @@ use bytes::Bytes;
 use crate::{
     local_music::{self, Library},
     relay::{Incoming, Relay},
+    spotify_audio::Spotify,
 };
 
 /// What a request body may weigh: the site sends JSON and forms, never media.
@@ -37,21 +38,27 @@ pub struct Loopback {
 
 struct Server {
     relay: Arc<Relay>,
+    /// So a Spotify request can pick up the access token the site renewed since the last one.
+    logins: Arc<crate::logins::Logins>,
     /// The listener's own files, served by id at `/<token>/lo/<id>` (and their covers at `lo-art/`).
     local: Arc<Library>,
+    /// Spotify's own sound, decrypted here and served by track id at `/<token>/sp/<id>`.
+    spotify: Arc<Spotify>,
     origins: Vec<String>,
     host: String,
     /// `/<token>/x/`
     prefix: String,
 }
 
-pub async fn start(relay: Arc<Relay>, local: Arc<Library>, app_origins: Vec<String>) -> io::Result<Loopback> {
+pub async fn start(relay: Arc<Relay>, local: Arc<Library>, spotify: Arc<Spotify>, logins: Arc<crate::logins::Logins>, app_origins: Vec<String>) -> io::Result<Loopback> {
     let listener = tokio::net::TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], 0))).await?;
     let port = listener.local_addr()?.port();
     let token = hex::encode(rand::random::<[u8; 32]>());
     let server = Arc::new(Server {
         relay,
         local,
+        spotify,
+        logins,
         origins: app_origins,
         host: format!("127.0.0.1:{port}"),
         prefix: format!("/{token}/x/"),
@@ -100,8 +107,21 @@ async fn handle(State(s): State<Arc<Server>>, req: Request) -> Response {
         let headers = [(header::CONTENT_TYPE, "text/html; charset=utf-8"), (header::CACHE_CONTROL, "no-store")];
         return (headers, crate::apple_music::AUTH_PAGE).into_response();
     }
-    let local = req.uri().path().strip_prefix(token_dir).and_then(|r| r.strip_prefix("lo/").map(|id| (id.to_owned(), false)).or_else(|| r.strip_prefix("lo-art/").map(|id| (id.to_owned(), true))));
-    if !req.uri().path().starts_with(&s.prefix) && local.is_none() {
+    let local = req.uri().path().strip_prefix(token_dir).and_then(|r| {
+        r.strip_prefix("lo/")
+            .map(|id| (id.to_owned(), Local::Sound))
+            .or_else(|| r.strip_prefix("lo-dec/").map(|id| (id.to_owned(), Local::Decoded)))
+            .or_else(|| r.strip_prefix("lo-art/").map(|id| (id.to_owned(), Local::Art)))
+    });
+    // A Spotify track, by id; the site may add an extension, which says nothing we do not already
+    // know from the file Spotify gave us, so it is ignored.
+    let track = req
+        .uri()
+        .path()
+        .strip_prefix(token_dir)
+        .and_then(|r| r.strip_prefix("sp/"))
+        .map(|rest| rest.split('.').next().unwrap_or(rest).to_owned());
+    if !req.uri().path().starts_with(&s.prefix) && local.is_none() && track.is_none() {
         return refuse(StatusCode::NOT_FOUND);
     }
 
@@ -118,8 +138,21 @@ async fn handle(State(s): State<Arc<Server>>, req: Request) -> Response {
         return res;
     }
 
-    if let Some((id, art)) = local {
-        let mut res = serve_local(&s.local, &id, art, req.method(), req.headers().get(header::RANGE)).await;
+    if let Some((id, what)) = local {
+        let mut res = serve_local(&s.local, &id, what, req.method(), req.headers().get(header::RANGE)).await;
+        if let Some(origin) = origin {
+            cors(res.headers_mut(), &origin);
+        }
+        return res;
+    }
+
+    if let Some(id) = track {
+        // The token lives as long as the site keeps renewing it; the engine drops its session when
+        // it changes, because the access point was authenticated with the old one.
+        if let Some(token) = s.logins.spotify_token() {
+            s.spotify.set_token(&token).await;
+        }
+        let mut res = serve_spotify(&s.spotify, &id, &req.method(), req.headers().get(header::RANGE)).await;
         if let Some(origin) = origin {
             cors(res.headers_mut(), &origin);
         }
@@ -147,21 +180,60 @@ async fn handle(State(s): State<Arc<Server>>, req: Request) -> Response {
     res
 }
 
-/// A file of the listener's library by its id: the sound, with Range as a player seeks, or its
-/// cover ([art]). Only files in the library, by id: the site never names a path.
-async fn serve_local(lib: &Library, id: &str, art: bool, method: &Method, range: Option<&HeaderValue>) -> Response {
+/// What a `lo-*` path asks for: the file as it is, its decoded PCM, or its picture.
+#[derive(Clone, Copy, PartialEq)]
+enum Local {
+    Sound,
+    Decoded,
+    Art,
+}
+
+/// A file of the listener's library by its id: the sound, with Range as a player seeks, its decoded
+/// PCM for a webview without the codec, or its cover. Only files in the library, by id: the site
+/// never names a path.
+async fn serve_local(lib: &Arc<Library>, id: &str, what: Local, method: &Method, range: Option<&HeaderValue>) -> Response {
     if method != Method::GET && method != Method::HEAD {
         return refuse(StatusCode::METHOD_NOT_ALLOWED);
     }
     let Some(t) = lib.get(id) else { return refuse(StatusCode::NOT_FOUND) };
-    if art {
+    if what == Local::Art {
         let found = tokio::task::spawn_blocking(move || local_music::cover(&t)).await.ok().flatten();
         let Some((bytes, mime)) = found else { return refuse(StatusCode::NOT_FOUND) };
         let headers = [(header::CONTENT_TYPE, mime), (header::CACHE_CONTROL, "max-age=3600".into())];
         return (headers, bytes).into_response();
     }
+    // Decoding a whole track is CPU work, so it happens off the async threads, like the scan.
+    let path = match what {
+        Local::Sound => t.path.clone(),
+        Local::Decoded => {
+            let lib = lib.clone();
+            let id = id.to_owned();
+            match tokio::task::spawn_blocking(move || lib.decode(&id)).await {
+                Ok(Some(p)) => p,
+                _ => return refuse(StatusCode::NOT_FOUND),
+            }
+        }
+        Local::Art => unreachable!(),
+    };
+    serve_file(&path, local_music::content_type(&path), method, range).await
+}
+
+/// Spotify's sound for a track: decrypted here, then served like any other file, so a seek is a
+/// byte range into a local copy rather than a second fetch. A free account has no such stream, and
+/// the site falls back to matched audio (see `spotify_audio`).
+async fn serve_spotify(spotify: &Arc<Spotify>, id: &str, method: &Method, range: Option<&HeaderValue>) -> Response {
+    if method != Method::GET && method != Method::HEAD {
+        return refuse(StatusCode::METHOD_NOT_ALLOWED);
+    }
+    let Ok(path) = spotify.clone().audio(id).await else { return refuse(StatusCode::NOT_FOUND) };
+    let mime = spotify.mime(id).await.unwrap_or("application/octet-stream");
+    serve_file(&path, mime, method, range).await
+}
+
+/// A file on this machine, with Range answered so a player can seek.
+async fn serve_file(path: &Path, mime: &'static str, method: &Method, range: Option<&HeaderValue>) -> Response {
     use tokio::io::{AsyncReadExt, AsyncSeekExt};
-    let Ok(mut file) = tokio::fs::File::open(&t.path).await else { return refuse(StatusCode::NOT_FOUND) };
+    let Ok(mut file) = tokio::fs::File::open(path).await else { return refuse(StatusCode::NOT_FOUND) };
     let len = match file.metadata().await {
         Ok(m) => m.len(),
         Err(_) => return refuse(StatusCode::NOT_FOUND),
@@ -196,7 +268,7 @@ async fn serve_local(lib: &Library, id: &str, art: bool, method: &Method, range:
     let mut res = Response::new(body);
     *res.status_mut() = status;
     let h = res.headers_mut();
-    h.insert(header::CONTENT_TYPE, HeaderValue::from_static(local_music::content_type(&t.path)));
+    h.insert(header::CONTENT_TYPE, HeaderValue::from_static(mime));
     h.insert(header::CONTENT_LENGTH, HeaderValue::from(count));
     h.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
