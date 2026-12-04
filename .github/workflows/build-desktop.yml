@@ -149,6 +149,7 @@ jobs:
       # Only a release build shows this (a debug build has a console the helper silently shares).
       - name: Installed build shows no console windows
         if: runner.os == 'Windows'
+        timeout-minutes: 15
         run: |
           installer="$(ls desktop/src-tauri/target/${{ matrix.target }}/release/bundle/nsis/*-setup.exe | head -1)"
           "$installer" /S
@@ -159,7 +160,7 @@ jobs:
           YOUCLOUD_PROFILE="$(cygpath -w "$(mktemp -d)")" \
           YOUCLOUD_SELFTEST="$(cygpath -w "$PWD/desktop/selftest/helper-console.js")" \
           YOUCLOUD_SELFTEST_TIMEOUT=300 \
-            timeout 320 "$app"
+            desktop/scripts/timeout.sh 320 "$app"
 
       - uses: actions/upload-artifact@v5
         with:
