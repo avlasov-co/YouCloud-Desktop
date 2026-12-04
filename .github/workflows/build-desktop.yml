@@ -19,8 +19,11 @@ permissions:
   contents: read
 
 concurrency:
-  group: build-desktop-${{ github.ref }}
-  cancel-in-progress: true
+  # Per event, and only pushes cancel each other. A release build is worth finishing: it used to
+  # be cancelled by a push that landed seconds after it was started, and a push that raced a
+  # dispatch could take half the matrix down with it.
+  group: build-desktop-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 
 jobs:
   build:
@@ -98,8 +101,11 @@ jobs:
           npm --prefix ../../web run build
           cargo test
 
-      # Fails on any check the design depends on (docs/desktop/webview-matrix.md).
+      # Fails on any check the design depends on (docs/desktop/webview-matrix.md). Bounded: a
+      # webview that never answers used to hold the job until the runner's own six-hour limit,
+      # which reads as a cancelled job with no log rather than as a failed check.
       - name: Webview capability spike
+        timeout-minutes: 15
         run: desktop/spike/run.sh
 
       - name: App self-tests
