@@ -61,6 +61,24 @@ lossless is one segment holding the whole FLAC, so that file plays like any othe
 split into pieces is refused rather than handed to a player that would stop mid-track, and the next
 quality down is asked for instead.
 
+## Last.fm
+
+Settings has a card for Last.fm, and it needs the listener's own app key and secret from
+[last.fm/api/account/create](https://www.last.fm/api/account/create): there is nothing to scrape and
+no way to guess one, and the app must not ship someone else's. The secret stays in the app and is
+used only to sign a request.
+
+Sign-in is Last.fm's own desktop flow, so there is no return address to catch: the app asks for a
+token, shows the listener Last.fm's allow page in a window of its own, and asks its API until the
+token has become a session key. The window is only opened for Last.fm's own allow address, and is
+taken away once the listener agrees. In a browser the same page opens as a tab instead.
+
+What plays is then scrobbled by Last.fm's own rules — a track over half a minute long, heard for
+half its length or four minutes, whichever comes first — and the app stays quiet about failing: a
+session that has run out is fixed in Settings, not in the middle of listening. The watcher runs from
+the app's start rather than from the card that configures it, so what plays on any other page is
+still scrobbled.
+
 ## Spicetify extensions
 
 Settings offers a card that installs extensions written for Spicetify, the Spotify client mod, from
@@ -84,7 +102,7 @@ For development, `cargo run` in `src-tauri` with `YOUCLOUD_HELPER_BIN` pointing 
 
 ```bash
 npm test                                          # Rust: relay, loopback, bridge, sign-ins
-scripts/selftest.sh shell bridge logins sc-writes # in the real webview (Linux: Xvfb + D-Bus)
+scripts/selftest.sh shell bridge logins tidal-lastfm sc-writes  # in the real webview (Linux: Xvfb + D-Bus)
 node scripts/ytstream-test.mjs                    # helper sidecar: stand-in yt-dlp and Discord
 node scripts/sidecars-test.mjs
 scripts/second-instance-test.sh
