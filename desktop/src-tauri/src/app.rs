@@ -118,9 +118,10 @@ pub fn run() {
             if let Some(home) = data_dir().or_else(|| app.path().app_config_dir().ok()) {
                 local.load(home);
             }
-            // Spotify's own sound, made here: cached under the config folder next to the library index.
+            // Spotify's own sound, made here: cached in a folder of its own under the config folder.
+            // Its own, because the cache is pruned on exit and must never reach the library's files.
             let spotify = crate::spotify_audio::Spotify::new(
-                data_dir().or_else(|| app.path().app_config_dir().ok()).unwrap_or_else(std::env::temp_dir),
+                data_dir().or_else(|| app.path().app_config_dir().ok()).unwrap_or_else(std::env::temp_dir).join("spotify"),
             );
             let loopback = tauri::async_runtime::block_on(loopback::start(relay.clone(), local.clone(), spotify.clone(), logins.clone(), origins()))?;
             let services = if selftest.is_some() && std::env::var_os("YOUCLOUD_SELFTEST_FIXTURES").is_some() {

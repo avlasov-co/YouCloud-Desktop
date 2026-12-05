@@ -30,6 +30,12 @@
       scrobbling.on = true
       void flushPlays()
     }
+    // Leaving Settings ends the wait: nothing is left asking Last.fm every three seconds.
+    return () => {
+      if (!waiting) return
+      clearInterval(poll)
+      if (lastfmSignIn()) void extensionCall('lf-login-close', 5_000).catch(() => undefined)
+    }
   })
 
   function save(key: string, secret: string, session: string, name?: string) {
@@ -60,6 +66,8 @@
   }
 
   let poll: ReturnType<typeof setInterval> | undefined
+  /** One question to Last.fm at a time: a slow answer must not overlap the next tick's. */
+  let asking = false
 
   /** Opens Last.fm's allow page and asks for the session until the listener has said yes there.
    *  Last.fm answers 14 until they do, so the asking is a poll and not a wait.
@@ -76,7 +84,10 @@
       if (inApp) await extensionCall('lf-login', 15_000, { url })
       else window.open(url, '_blank', 'noopener')
       waiting = true
+      clearInterval(poll)
       poll = setInterval(async () => {
+        if (asking) return
+        asking = true
         try {
           const who = await lastfm.handshake(token)
           clearInterval(poll)
@@ -95,6 +106,8 @@
             busy = false
             error = reason(e)
           }
+        } finally {
+          asking = false
         }
       }, 3_000)
     } catch (e) {

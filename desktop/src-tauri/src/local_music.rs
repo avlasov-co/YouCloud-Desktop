@@ -257,7 +257,7 @@ pub fn valid_folder(p: &Path) -> Result<PathBuf, String> {
     if !p.is_absolute() {
         return Err("Нужен полный путь к папке".into());
     }
-    let real = p.canonicalize().map_err(|_| "Такой папки нет".to_string())?;
+    let real = plain(p.canonicalize().map_err(|_| "Такой папки нет".to_string())?);
     if !real.is_dir() {
         return Err("Это не папка".into());
     }
@@ -265,6 +265,20 @@ pub fn valid_folder(p: &Path) -> Result<PathBuf, String> {
         return Err("Целый диск не подойдёт — выбери папку с музыкой".into());
     }
     Ok(real)
+}
+
+/// [p] without the `\\?\` prefix Windows' canonicalize puts on every path: a folder is kept, shown
+/// and compared (with the system's Music folder) as `C:\Music`, the way the listener knows it.
+fn plain(p: PathBuf) -> PathBuf {
+    if cfg!(windows) {
+        if let Some(rest) = p.to_str().and_then(|s| s.strip_prefix(r"\\?\")) {
+            // Only a drive path: `\\?\UNC\…` and other device paths keep the prefix they need.
+            if rest.as_bytes().get(1) == Some(&b':') {
+                return PathBuf::from(rest);
+            }
+        }
+    }
+    p
 }
 
 /// [secs] seconds of silence as a PCM WAV (8 kHz, mono, 16-bit): self-tests' music.
@@ -326,7 +340,8 @@ impl Library {
     pub fn load(&self, home: PathBuf) {
         let saved: Saved = fs::read(home.join(FOLDERS_FILE)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
         let cached: Vec<LocalTrack> = fs::read(home.join(CACHE_FILE)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-        *self.folders.lock().unwrap() = saved.folders;
+        // Folders saved by a build that kept Windows' `\\?\` prefix are read the plain way too.
+        *self.folders.lock().unwrap() = saved.folders.into_iter().map(plain).collect();
         *self.tracks.write().unwrap() = cached.into_iter().map(|t| (t.id.clone(), t)).collect();
         *self.home.lock().unwrap() = Some(home);
     }

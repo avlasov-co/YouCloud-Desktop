@@ -141,6 +141,9 @@ pub struct Spotify {
     dir: PathBuf,
     inner: Mutex<Inner>,
     pending: Pending,
+    /// One connect to the access point at a time, made without holding [inner]: a connect can take
+    /// up to CONNECT_TIMEOUT, and status, mime and every other track would wait on it otherwise.
+    connecting: Mutex<()>,
     http: reqwest::Client,
 }
 
@@ -168,7 +171,9 @@ impl std::fmt::Display for Error {
 
 impl Spotify {
     pub fn new(dir: PathBuf) -> Arc<Self> {
-        Arc::new(Self { dir, inner: Mutex::new(Inner::default()), pending: Mutex::new(HashMap::new()), http: reqwest::Client::new() })
+        // A bounded wait: the account check runs on a listener's click and must not hang it.
+        let http = reqwest::Client::builder().timeout(Duration::from_secs(20)).build().unwrap_or_default();
+        Arc::new(Self { dir, inner: Mutex::new(Inner::default()), pending: Mutex::new(HashMap::new()), connecting: Mutex::new(()), http })
     }
 
     /// What Settings shows: whether the client is on, and what Spotify said about the account.
@@ -224,16 +229,20 @@ impl Spotify {
     /// The access-point session, made on first use: connecting costs a round trip and the account
     /// must already be known `premium` before it is tried.
     async fn session(&self) -> Result<Session, Error> {
-        let mut i = self.inner.lock().await;
-        if let Some(s) = &i.session {
-            return Ok(s.clone());
-        }
-        if i.token.is_empty() {
-            return Err(Error::SignedOut);
-        }
-        if i.tier != Tier::Premium {
-            return Err(if i.tier == Tier::Free { Error::Free } else { Error::SignedOut });
-        }
+        let _one = self.connecting.lock().await;
+        let token = {
+            let i = self.inner.lock().await;
+            if let Some(s) = &i.session {
+                return Ok(s.clone());
+            }
+            if i.token.is_empty() {
+                return Err(Error::SignedOut);
+            }
+            if i.tier != Tier::Premium {
+                return Err(if i.tier == Tier::Free { Error::Free } else { Error::SignedOut });
+            }
+            i.token.clone()
+        };
         let cfg = SessionConfig {
             // One id per install, kept so Spotify sees the same device across launches rather than
             // a new one every time the app starts.
@@ -241,11 +250,16 @@ impl Spotify {
             ..Default::default()
         };
         let session = Session::new(cfg, None);
-        let creds = Credentials::with_access_token(i.token.clone());
+        let creds = Credentials::with_access_token(token.clone());
         tokio::time::timeout(CONNECT_TIMEOUT, session.connect(creds, false))
             .await
             .map_err(|_| Error::Unavailable("the access point did not answer".into()))?
             .map_err(|e| Error::Unavailable(e.to_string()))?;
+        let mut i = self.inner.lock().await;
+        // A new sign-in while connecting: this session belongs to the old token.
+        if i.token != token {
+            return Err(Error::SignedOut);
+        }
         i.session = Some(session.clone());
         Ok(session)
     }
@@ -300,13 +314,18 @@ impl Spotify {
         if resolved.path.is_file() {
             return Ok(resolved.path);
         }
-        let cell = self.pending.lock().await.entry(id.to_owned()).or_insert_with(|| Arc::new(Default::default())).clone();
+        let key = id.to_owned();
+        let cell = self.pending.lock().await.entry(key.clone()).or_insert_with(|| Arc::new(Default::default())).clone();
         let me = self.clone();
         let id = id.to_owned();
-        match cell.get_or_init(move || async move { me.fetch(&id).await.map_err(|e| e.to_string()) }).await {
-            Ok(path) => Ok(path.clone()),
-            Err(why) => Err(Error::Unavailable(why.clone())),
+        let got = cell.get_or_init(move || async move { me.fetch(&id).await.map_err(|e| e.to_string()) }).await.clone();
+        // Settled either way: a success is on disk now, and a failure must be tried again next time
+        // rather than remembered until the app restarts. Only this cell, not one made since.
+        let mut pending = self.pending.lock().await;
+        if pending.get(&key).is_some_and(|c| Arc::ptr_eq(c, &cell)) {
+            pending.remove(&key);
         }
+        got.map_err(Error::Unavailable)
     }
 
     async fn fetch(&self, id: &str) -> Result<PathBuf, Error> {
@@ -372,7 +391,8 @@ pub fn prune(dir: &Path, max: u64) {
     if total <= max {
         return;
     }
-    files.sort_by_key(|f| std::cmp::Reverse(f.0));
+    // Oldest first: the copies played most recently are the likeliest to be played again.
+    files.sort_by_key(|f| f.0);
     for (_, len, path) in files {
         if total <= max {
             break;

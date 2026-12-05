@@ -21,6 +21,9 @@ export interface Played {
   scrobbled?: boolean
 }
 
+/** One listen: the same track heard twice is two entries, told apart by when each ended. */
+export const keyOf = (p: Pick<Played, 'id' | 'at'>): string => `${p.id}@${p.at}`
+
 /** The Android app keeps the same number of listens. */
 export const LIMIT = 200
 
@@ -49,8 +52,9 @@ export function readPlays(value: unknown, limit = LIMIT): Played[] {
     if (typeof p.id !== 'string' || !p.id || typeof p.at !== 'number' || !Number.isFinite(p.at)) continue
     if (p.at > now || typeof p.playedMs !== 'number' || p.playedMs <= 0) continue
     if (typeof p.title !== 'string' || !p.title || typeof p.service !== 'string') continue
-    if (seen.has(p.id)) continue
-    seen.add(p.id)
+    const key = keyOf({ id: p.id, at: p.at })
+    if (seen.has(key)) continue
+    seen.add(key)
     out.push({
       id: p.id,
       at: p.at,
@@ -67,9 +71,10 @@ export function readPlays(value: unknown, limit = LIMIT): Played[] {
   return out.sort((a, b) => b.at - a.at)
 }
 
-/** The chronology after a listen: the newest first, an older entry of the same track replaced. */
+/** The chronology after a listen, newest first. An earlier listen of the same track stays: it is
+ *  a listen of its own, and may not have reached Last.fm yet. */
 export function addPlay(list: Played[], entry: Played, limit = LIMIT): Played[] {
-  return readPlays([entry, ...list.filter((p) => p.id !== entry.id)], limit)
+  return readPlays([entry, ...list], limit)
 }
 
 /** The listens still waiting for Last.fm, oldest first — the way scrobbles are meant to be sent. */
@@ -77,15 +82,19 @@ export function unscrobbled(list: Played[]): Played[] {
   return list.filter((p) => !p.scrobbled).sort((a, b) => a.at - b.at)
 }
 
-/** The same list with [ids] marked as sent. */
-export function markScrobbled(list: Played[], ids: string[]): Played[] {
-  if (!ids.length) return list
-  const done = new Set(ids)
-  return list.map((p) => (done.has(p.id) ? { ...p, scrobbled: true } : p))
+/** The same list with the listens [keys] (keyOf) marked as sent. */
+export function markScrobbled(list: Played[], keys: string[]): Played[] {
+  if (!keys.length) return list
+  const done = new Set(keys)
+  return list.map((p) => (done.has(keyOf(p)) ? { ...p, scrobbled: true } : p))
 }
 
 /** A stable label for the day a listen belongs to, in the listener's own timezone. */
-export const dayKey = (at: number): string => new Date(at).toISOString().slice(0, 10)
+export const dayKey = (at: number): string => {
+  // The local date, not toISOString's UTC one: east of Greenwich the small hours would be yesterday.
+  const d = new Date(at)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
 
 export type Day = { key: string; at: number; plays: Played[] }
 

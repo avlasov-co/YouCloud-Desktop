@@ -99,10 +99,10 @@ pub fn safe_rel(path: &str) -> Option<PathBuf> {
 /// A folder name is a manifest name, and it ends up in a URL: keep it to something that needs no
 /// escaping and cannot hide a path.
 pub fn safe_name(name: &str) -> Option<String> {
+    // No leading dot: that is "." and "..", and the app's own .staging, never an extension.
     let ok = !name.is_empty()
         && name.len() <= 64
-        && name != "."
-        && name != ".."
+        && !name.starts_with('.')
         && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'));
     ok.then(|| name.to_owned())
 }
@@ -236,18 +236,22 @@ impl Extensions {
     pub fn install(&self, folder: &str, files: Vec<(String, Vec<u8>)>) -> Result<(), String> {
         let folder = safe_name(folder).ok_or("not a usable extension folder name")?;
         let target = self.dir.join(&folder);
+        // Written beside the extensions first and moved in whole: a write that fails halfway must
+        // not cost the listener the version they already had.
+        let staged = self.staging().join(&folder);
         // Nothing is written until every name has been checked: a file that would escape the
         // folder must not leave a partial extension behind, or a folder that looks installed.
         let checked: Vec<PathBuf> = files
             .iter()
-            .map(|(rel, _)| safe_rel(rel).map(|rel| target.join(rel)))
+            .map(|(rel, _)| safe_rel(rel).map(|rel| staged.join(rel)))
             .collect::<Option<Vec<_>>>()
             .ok_or("unsafe path in the extension")?;
 
-        if target.exists() {
-            fs::remove_dir_all(&target).map_err(|e| e.to_string())?;
+        if staged.exists() {
+            fs::remove_dir_all(&staged).map_err(|e| e.to_string())?;
         }
         let written = (|| -> Result<(), String> {
+            fs::create_dir_all(&staged).map_err(|e| e.to_string())?;
             for (path, (_, bytes)) in checked.iter().zip(&files) {
                 if let Some(parent) = path.parent() {
                     fs::create_dir_all(parent).map_err(|e| e.to_string())?;
@@ -256,10 +260,19 @@ impl Extensions {
             }
             Ok(())
         })();
-        if let Err(e) = written {
-            let _ = fs::remove_dir_all(&target);
+        let moved = written.and_then(|()| {
+            if target.exists() {
+                fs::remove_dir_all(&target).map_err(|e| e.to_string())?;
+            }
+            fs::rename(&staged, &target).map_err(|e| e.to_string())
+        });
+        if let Err(e) = moved {
+            let _ = fs::remove_dir_all(&staged);
+            let _ = fs::remove_dir(self.staging());
             return Err(e);
         }
+        // Empty now; a refused install leaves nothing behind in the folder.
+        let _ = fs::remove_dir(self.staging());
         // A fresh extension is on: the listener asked for it by name, and asking twice is the
         // annoying version of this. `disabled.json` only ever carries what was switched off.
         let mut list = self.disabled.lock().unwrap();
@@ -311,6 +324,17 @@ pub fn split_repo(repo: &str) -> Option<(String, String)> {
     (ok(owner) && ok(name)).then(|| (owner.to_owned(), name.to_owned()))
 }
 
+/// A branch name as it goes into a raw.githubusercontent.com address: git's own characters only,
+/// and nothing that walks out of the repository (`..`), an empty segment, or a query.
+pub fn safe_branch(branch: &str) -> Option<&str> {
+    let ok = !branch.is_empty()
+        && branch.len() <= 200
+        && branch.split('/').all(|part| !part.is_empty() && part != "." && part != "..")
+        && !branch.contains("..")
+        && branch.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '/'));
+    ok.then_some(branch)
+}
+
 /// Which branch to read files from when the manifest does not say.
 const DEFAULT_BRANCH: &str = "main";
 /// An extension is a few files; anything bigger is not an extension, or is not worth the wait.
@@ -329,7 +353,7 @@ pub async fn browse(query: &str, page: u32) -> Result<serde_json::Value, String>
     for repo in found.get("items").and_then(|v| v.as_array()).into_iter().flatten() {
         let Some(full) = repo.get("full_name").and_then(|v| v.as_str()) else { continue };
         let Some((owner, name)) = split_repo(full) else { continue };
-        let branch = repo.get("default_branch").and_then(|v| v.as_str()).unwrap_or(DEFAULT_BRANCH);
+        let Some(branch) = safe_branch(repo.get("default_branch").and_then(|v| v.as_str()).unwrap_or(DEFAULT_BRANCH)) else { continue };
         let manifest: serde_json::Value = match github(http, &raw(&owner, &name, branch, MANIFEST)).await {
             Ok(v) => v,
             // No manifest is not an extension; a repository that fails to answer is worth showing
@@ -406,7 +430,7 @@ async fn github(http: &reqwest::Client, url: &str) -> Result<serde_json::Value, 
 pub async fn install_from(store: &Extensions, repo: &str, branch: Option<&str>) -> Result<String, String> {
     let http = client();
     let (owner, name) = split_repo(repo).ok_or("expected owner/repo")?;
-    let branch = branch.unwrap_or(DEFAULT_BRANCH);
+    let branch = safe_branch(branch.unwrap_or(DEFAULT_BRANCH)).ok_or("not a branch name")?;
     let manifest: serde_json::Value = github(http, &raw(&owner, &name, branch, MANIFEST)).await?;
     let field = |k: &str| manifest.get(k).and_then(|v| v.as_str()).map(|s| s.to_owned());
     let mut wanted: Vec<String> = ["main", "usercss"].into_iter().filter_map(field).collect();

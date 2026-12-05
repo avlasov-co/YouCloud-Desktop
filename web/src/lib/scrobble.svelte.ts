@@ -11,7 +11,7 @@
 // expired, should never see an error in the middle of listening. Settings says what is wrong.
 
 import { artistNames, type Track } from './catalog'
-import { addPlay, markScrobbled, readPlays, unscrobbled, type Played } from './playHistory'
+import { addPlay, keyOf, markScrobbled, readPlays, unscrobbled, type Played } from './playHistory'
 import { currentTrack, player, remember, stored } from './state.svelte'
 import * as lastfm from './services/lastfm'
 import { reason, toast } from './toast.svelte'
@@ -43,8 +43,11 @@ let startedAt: Date | null = null
 /** What has been sent, so a track is announced once and scrobbled once. */
 let announced: string | null = null
 let scrobbled: string | null = null
-/** The track already written to the chronology, so one listen is one entry. */
+/** The track already written to the chronology, so one listen is one entry, and that entry's key. */
 let chronicled: string | null = null
+let chronicledKey: string | null = null
+/** Listens on their way to Last.fm right now, so the live scrobble and a flush never send one twice. */
+const inFlight = new Set<string>()
 let announceTimer: ReturnType<typeof setTimeout> | undefined
 let sending = false
 
@@ -59,6 +62,7 @@ function reset() {
   announced = null
   scrobbled = null
   chronicled = null
+  chronicledKey = null
   startedAt = new Date(Date.now() - player.position * 1000)
 }
 
@@ -72,9 +76,11 @@ function chronicle(t: Track) {
   chronicled = t.id
   const playedMs = Math.round(player.position * 1000)
   if (playedMs <= 0) return
+  const at = Date.now()
+  chronicledKey = keyOf({ id: t.id, at })
   plays = addPlay(plays, {
     id: t.id,
-    at: Date.now(),
+    at,
     playedMs,
     service: t.service,
     title: t.title,
@@ -98,35 +104,49 @@ async function announce(t: Track) {
 async function finish(t: Track) {
   if (scrobbled === t.id || !scrobbling.on || !startedAt) return
   scrobbled = t.id
+  // The chronology's entry for this listen: marked as sent once Last.fm has it, so a later flush
+  // does not send it a second time. Claimed before the first await, so a flush started meanwhile
+  // leaves it alone.
+  const key = chronicledKey
+  if (key) inFlight.add(key)
   try {
     await lastfm.scrobble(describe(t), startedAt)
+    if (key) {
+      plays = markScrobbled(plays, [key])
+      save()
+    }
   } catch {
-    // as above
+    // as above; the entry stays unsent and goes with the next flush
+  } finally {
+    if (key) inFlight.delete(key)
   }
 }
 
 /** Sends every listen still waiting. A failure keeps them for the next try. */
 export async function flushPlays(): Promise<void> {
   if (!scrobbling.on || !lastfm.signedIn() || sending) return
-  const waiting = unscrobbled(plays)
+  const waiting = unscrobbled(plays).filter((p) => !inFlight.has(keyOf(p)))
   if (!waiting.length) return
   sending = true
   const done: string[] = []
   try {
     for (const p of waiting) {
+      const key = keyOf(p)
+      inFlight.add(key)
       // Last.fm wants when the listen began; the entry keeps when it ended and how much was heard.
       const began = new Date(p.at - p.playedMs)
       await lastfm.scrobble(
         { artist: p.artist || '—', track: p.title, duration: p.duration || 0 },
         began,
       )
-      done.push(p.id)
+      done.push(key)
     }
   } catch (e) {
     toast(tr('Last.fm не принял скробблы: %s', reason(e)))
   } finally {
     plays = markScrobbled(plays, done)
     save()
+    for (const p of waiting) inFlight.delete(keyOf(p))
     sending = false
   }
 }

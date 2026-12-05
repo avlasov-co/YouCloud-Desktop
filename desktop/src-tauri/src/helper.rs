@@ -8,7 +8,7 @@ use std::{
     path::{Path, PathBuf},
     process::Stdio,
     sync::{
-        atomic::{AtomicI64, Ordering},
+        atomic::{AtomicI64, AtomicU64, Ordering},
         Arc, Mutex,
     },
     time::Duration,
@@ -26,7 +26,9 @@ const ANSWER_TIMEOUT: Duration = Duration::from_secs(130);
 /// What a message may weigh, as the helper itself allows.
 const MAX_MESSAGE: u32 = 64 << 20;
 
-type Waiting = Arc<Mutex<HashMap<i64, oneshot::Sender<Value>>>>;
+/// Who waits for which answer, and from which run of the helper (0: not sent yet). A run that ends
+/// lets go of its own waiters only, not those already sent to the run that replaced it.
+type Waiting = Arc<Mutex<HashMap<i64, (u64, oneshot::Sender<Value>)>>>;
 
 /// Windows: a console program started with this has a console but no window (CREATE_NO_WINDOW).
 #[cfg(windows)]
@@ -48,6 +50,7 @@ pub fn command(program: &Path, args: &[String]) -> tokio::process::Command {
 struct Running {
     child: Child,
     stdin: ChildStdin,
+    generation: u64,
 }
 
 pub struct Helper {
@@ -56,11 +59,12 @@ pub struct Helper {
     running: tokio::sync::Mutex<Option<Running>>,
     waiting: Waiting,
     seq: AtomicI64,
+    generations: AtomicU64,
 }
 
 impl Helper {
     pub fn new(program: PathBuf, args: Vec<String>) -> Helper {
-        Helper { program, args, running: tokio::sync::Mutex::new(None), waiting: Arc::default(), seq: AtomicI64::new(0) }
+        Helper { program, args, running: tokio::sync::Mutex::new(None), waiting: Arc::default(), seq: AtomicI64::new(0), generations: AtomicU64::new(0) }
     }
 
     /// The helper shipped beside the app (Tauri puts sidecars next to the executable), or
@@ -85,6 +89,7 @@ impl Helper {
         let stdin = child.stdin.take().ok_or("YouCloud Helper: no stdin")?;
         let mut stdout = child.stdout.take().ok_or("YouCloud Helper: no stdout")?;
         let waiting = self.waiting.clone();
+        let generation = self.generations.fetch_add(1, Ordering::SeqCst) + 1;
         tokio::spawn(async move {
             loop {
                 let mut head = [0u8; 4];
@@ -100,17 +105,18 @@ impl Helper {
                     break;
                 }
                 let Ok(answer) = serde_json::from_slice::<Value>(&body) else { continue };
-                if let Some(tx) = answer["id"].as_i64().and_then(|id| waiting.lock().unwrap().remove(&id)) {
+                if let Some((_, tx)) = answer["id"].as_i64().and_then(|id| waiting.lock().unwrap().remove(&id)) {
                     let _ = tx.send(answer);
                 }
             }
             // Gone: whoever still waits hears so now, not after the timeout.
-            waiting.lock().unwrap().clear();
+            waiting.lock().unwrap().retain(|_, (run, _)| *run != generation);
         });
-        Ok(Running { child, stdin })
+        Ok(Running { child, stdin, generation })
     }
 
-    async fn send(&self, msg: &Value) -> Result<(), String> {
+    /// Writes [msg]; [id], when it waits for an answer, is marked as sent to the run that gets it.
+    async fn send(&self, msg: &Value, id: Option<i64>) -> Result<(), String> {
         let data = serde_json::to_vec(msg).map_err(|e| e.to_string())?;
         let mut running = self.running.lock().await;
         let alive = match running.as_mut() {
@@ -121,6 +127,11 @@ impl Helper {
             *running = Some(self.start()?);
         }
         let r = running.as_mut().unwrap();
+        if let Some(id) = id {
+            if let Some(entry) = self.waiting.lock().unwrap().get_mut(&id) {
+                entry.0 = r.generation;
+            }
+        }
         let mut frame = (data.len() as u32).to_le_bytes().to_vec();
         frame.extend_from_slice(&data);
         if r.stdin.write_all(&frame).await.is_err() || r.stdin.flush().await.is_err() {
@@ -135,8 +146,8 @@ impl Helper {
         let id = self.seq.fetch_add(1, Ordering::SeqCst) + 1;
         msg["id"] = id.into();
         let (tx, rx) = oneshot::channel();
-        self.waiting.lock().unwrap().insert(id, tx);
-        if let Err(e) = self.send(&msg).await {
+        self.waiting.lock().unwrap().insert(id, (0, tx));
+        if let Err(e) = self.send(&msg, Some(id)).await {
             self.waiting.lock().unwrap().remove(&id);
             return Err(e);
         }
@@ -164,6 +175,6 @@ impl Helper {
     /// [msg] with id 0: the helper answers nothing (the status in Discord).
     pub async fn notify(&self, mut msg: Value) -> Result<(), String> {
         msg["id"] = 0.into();
-        self.send(&msg).await
+        self.send(&msg, None).await
     }
 }

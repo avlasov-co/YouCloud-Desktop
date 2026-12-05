@@ -23,6 +23,12 @@ pub fn script() -> Option<String> {
 
 static BASELINE: std::sync::OnceLock<Vec<isize>> = std::sync::OnceLock::new();
 
+/// Whether this run is a self-test. Every selftest_* command is allowed to the main window, so
+/// outside one they answer nothing: the site, and any extension it runs, must learn nothing here.
+fn on() -> bool {
+    std::env::var_os("YOUCLOUD_SELFTEST").is_some()
+}
+
 /// The visible console windows on the desktop: (handle, "class: title"). Windows only.
 mod console {
     #[cfg(windows)]
@@ -66,6 +72,9 @@ mod console {
 /// started without one (helper.rs, web/helper hideWindow).
 #[tauri::command]
 pub fn selftest_console_windows() -> Vec<String> {
+    if !on() {
+        return Vec::new();
+    }
     let before = BASELINE.get().cloned().unwrap_or_default();
     console::windows().into_iter().filter(|(h, _)| !before.contains(h)).map(|(_, w)| w).collect()
 }
@@ -83,6 +92,9 @@ pub async fn selftest_restart_helper(app: tauri::AppHandle) {
 /// Which run of a phased self-test this is ("// phases: N" in the script; desktop/scripts/selftest.sh).
 #[tauri::command]
 pub fn selftest_phase() -> String {
+    if !on() {
+        return String::new();
+    }
     std::env::var("YOUCLOUD_SELFTEST_PHASE").unwrap_or_else(|_| "1".into())
 }
 
@@ -126,6 +138,9 @@ pub fn selftest_done(ok: bool, results: serde_json::Value) {
 /// address before that page is asked for, so false is what proves it was.
 #[tauri::command]
 pub fn selftest_tidal_complete_loaded() -> bool {
+    if !on() {
+        return false;
+    }
     TI_COMPLETE_LOADED.load(std::sync::atomic::Ordering::SeqCst)
 }
 
@@ -133,6 +148,9 @@ pub fn selftest_tidal_complete_loaded() -> bool {
 #[tauri::command]
 pub fn selftest_windows(app: tauri::AppHandle) -> Vec<String> {
     use tauri::Manager;
+    if !on() {
+        return Vec::new();
+    }
     app.webview_windows().into_keys().collect()
 }
 
@@ -152,6 +170,9 @@ pub fn selftest_close_main(app: tauri::AppHandle) {
 #[tauri::command]
 pub fn selftest_visible(app: tauri::AppHandle, label: String) -> bool {
     use tauri::Manager;
+    if !on() {
+        return false;
+    }
     app.get_webview_window(&label).and_then(|w| w.is_visible().ok()).unwrap_or(false)
 }
 
@@ -215,6 +236,9 @@ pub fn selftest_local_fixture() -> Result<String, String> {
 #[tauri::command]
 pub fn selftest_fixtures(app: tauri::AppHandle) -> String {
     use tauri::Manager;
+    if !on() {
+        return String::new();
+    }
     let base = app.state::<crate::app::AppState>().services.sc_cookie.clone();
     base.origin().ascii_serialization()
 }

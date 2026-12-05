@@ -20,7 +20,7 @@ function extensionZip(): Plugin {
     },
     generateBundle() {
       if (this.environment.name !== 'client') return
-      this.emitFile({ type: 'asset', fileName: EXTENSION_ZIP, source: packExtension(EXTENSION) })
+      this.emitFile({ type: 'asset', fileName: EXTENSION_ZIP, source: packExtension(EXTENSION, true) })
     },
   }
 }

@@ -24,8 +24,46 @@ export function extensionVersion(dir: string): string {
   return JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8')).version
 }
 
-export function packExtension(dir: string): Buffer {
-  return packZip(filesOf(dir).map((name) => ({ name, data: readFileSync(join(dir, name)) })))
+/** The dev server's origin, trusted by the unpacked extension in development only. */
+const DEV_ORIGIN = 'http://localhost:5190/*'
+
+/**
+ * [name]'s bytes as the released extension carries them: without the dev server's origin, which in
+ * a listener's browser would hand the bridge (YouTube's signed session, Spotify's token) to whatever
+ * happens to listen on localhost:5190. Each cut must find its text, so the two cannot drift apart.
+ */
+function forRelease(name: string, data: Buffer): Buffer {
+  const cut = (text: string, what: string) => {
+    if (!text.includes(what)) throw new Error(`extension ${name}: «${what}» not found, update scripts/extension-zip.ts`)
+    return text.replace(what, '')
+  }
+  if (name === 'manifest.json') {
+    const manifest = JSON.parse(data.toString('utf8'))
+    const drop = (list: string[]) => {
+      if (!list.includes(DEV_ORIGIN)) throw new Error(`extension manifest.json: ${DEV_ORIGIN} not found`)
+      return list.filter((o) => o !== DEV_ORIGIN)
+    }
+    manifest.host_permissions = drop(manifest.host_permissions)
+    manifest.content_scripts[0].matches = drop(manifest.content_scripts[0].matches)
+    return Buffer.from(JSON.stringify(manifest, null, 2) + '\n')
+  }
+  if (name === 'background.js') {
+    let text = data.toString('utf8')
+    text = cut(text, `, '${DEV_ORIGIN}'`)
+    text = cut(text, `, 'localhost'`)
+    return Buffer.from(text)
+  }
+  return data
+}
+
+/** The extension as a zip; [release] (the site's build) leaves the development origin out. */
+export function packExtension(dir: string, release = false): Buffer {
+  return packZip(
+    filesOf(dir).map((name) => {
+      const data = readFileSync(join(dir, name))
+      return { name, data: release ? forRelease(name, data) : data }
+    }),
+  )
 }
 
 export type ZipEntry = {

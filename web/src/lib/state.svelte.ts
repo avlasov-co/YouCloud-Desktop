@@ -1607,7 +1607,9 @@ function restoreQueue() {
     if (!saved?.tracks?.length) return
     saved.tracks.forEach((t) => putTrack(t))
     player.queue = saved.tracks.map((t) => t.id)
-    player.index = Math.min(saved.index, player.queue.length - 1)
+    // A damaged or missing index starts the queue from its first track, never at NaN.
+    const index = Number.isInteger(saved.index) ? saved.index : 0
+    player.index = Math.max(0, Math.min(index, player.queue.length - 1))
     player.context = saved.context
     player.contextId = saved.contextId
     player.wave = !!saved.wave || saved.contextId === 'ya-wave'

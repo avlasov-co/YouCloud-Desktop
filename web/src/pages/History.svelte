@@ -5,7 +5,7 @@
   import { plural } from '../lib/format'
   import { playQueue } from '../lib/state.svelte'
   import { clearPlays, fmPending, fmPlays, flushPlays, scrobbling } from '../lib/scrobble.svelte'
-  import { groupByDays } from '../lib/playHistory'
+  import { groupByDays, keyOf } from '../lib/playHistory'
   import { tracks as catalog } from '../lib/catalog'
   import * as lastfm from '../lib/services/lastfm'
   import Icon from '../components/Icon.svelte'
@@ -15,7 +15,8 @@
 
   const plays = $derived(fmPlays())
   const days = $derived(groupByDays(plays))
-  const ids = $derived(plays.map((p) => p.id))
+  // A track heard twice is listed twice, but plays from the list once.
+  const ids = $derived([...new Set(plays.map((p) => p.id))])
   const pending = $derived(scrobbling.on && lastfm.signedIn() ? fmPending() : 0)
   const known = (id: string) => catalog.has(id)
   // The day's own words come from the browser's calendar, so they are localised for free.
@@ -49,7 +50,7 @@
     <section class="day">
       <h2 class="headline title">{dayName(day.key)}</h2>
       <div class="list track-list glass rise">
-        {#each day.plays as p (p.id)}
+        {#each day.plays as p (keyOf(p))}
           {#if known(p.id)}
             <TrackRow id={p.id} list={ids} context={tr('Хронология')} contextId="history" />
           {:else}

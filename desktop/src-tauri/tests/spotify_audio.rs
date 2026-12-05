@@ -71,9 +71,9 @@ fn the_cache_is_pruned_from_the_end_back() {
     // A half-written file is never counted, and never survives to be served.
     let part = dir.path().join("half.part");
     std::fs::write(&part, vec![0u8; 4096]).unwrap();
-    // The newer of the two goes first: the newest copy is the one being listened to.
+    // The older of the two goes first: the newest copy is the one most likely played again.
     let old = std::time::SystemTime::now() - std::time::Duration::from_secs(600);
-    filetime(&keep, old);
+    filetime(&go, old);
     sp::prune(dir.path(), 6 << 10);
     assert!(keep.is_file(), "the newest copy is kept");
     assert!(!go.is_file(), "the older copy goes first");
