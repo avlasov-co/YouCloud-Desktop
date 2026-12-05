@@ -3,6 +3,7 @@
 // render immediately from cache and revalidate silently in the background when stale.
 
 import { defaultCatalog, type Artist, type CatalogContext, type Track, type TrackSet } from './catalog'
+import { Lru } from './lru'
 import type { ArtistPage } from './live'
 
 const STORAGE_PREFIX = 'yc.page.v1:'
@@ -43,7 +44,14 @@ interface CachedArtistEntry {
 
 type CachedEntry = CachedSetEntry | CachedArtistEntry
 
-const l1 = new Map<string, CachedEntry>()
+/**
+ * What has been opened this session, in RAM. Bounded, and least-recently-used: an entry holds a
+ * whole album's or playlist's tracks and artists, so a listener who spent the afternoon opening
+ * pages would otherwise carry every one of them until the app was quit. The disk tier below is
+ * kept to [MAX_DISK_ENTRIES] for the same reason; RAM is the tighter of the two, so it holds fewer.
+ */
+const MAX_RAM_ENTRIES = 40
+const l1 = new Lru<string, CachedEntry>(MAX_RAM_ENTRIES)
 
 function clone<T>(v: T): T {
   return JSON.parse(JSON.stringify(v)) as T
