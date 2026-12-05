@@ -2,6 +2,44 @@
 // English wants them in another order, %1$s, %2$s.
 
 export const EN: Record<string, string> = {
+  'Хронология': 'Chronology',
+  'Что играло здесь, от недавнего к прежнему': 'What played here, newest first',
+  'Пока нечего показать': 'Nothing to show yet',
+  'Поставь что-нибудь — здесь появится то, что ты слушал, из всех сервисов сразу.':
+    'Play something — what you listened to shows up here, from every service at once.',
+  'Палитра': 'Palette',
+  'Обложка': 'Cover',
+  'Тёплая': 'Warm',
+  'Холодная': 'Cool',
+  'Зелёная': 'Green',
+  'Фиолетовая': 'Violet',
+  'Уголёк': 'Ember',
+  'Бирюза': 'Teal',
+  'Ночь': 'Night',
+  'Своя': 'Custom',
+  'Свой цвет': 'Your colour',
+  'Экономный режим': 'Economy mode',
+  'Дослать Last.fm': 'Send to Last.fm',
+  'Last.fm не принял скробблы: %s': 'Last.fm refused the scrobbles: %s',
+  'Слушать заново': 'Play again',
+  'Сайт перекрашивается под трек, который играет': 'The site takes the colours of the playing track',
+  'Всё в одном цвете, который выбрал ты': 'Everything in a colour of your own',
+  'Страница всегда в этой палитре, какой бы трек ни играл': 'The page keeps this palette whatever plays',
+  'Меньше размытия стекла, реже кадры фона и волны — слабая машина дышит':
+    'Less glass blur, fewer frames for the background and the wave — kind to a weak machine',
+  'Плеер': 'Player',
+  'Выше': 'Move up',
+  'Ниже': 'Move down',
+  'Скрыть': 'Hide',
+  'Скрытые': 'Hidden',
+  'Как было': 'Reset',
+  'Показать %s': 'Show %s',
+  'Стрелками ставь нужные выше, глазом прячешь лишнее — вход при этом остаётся.':
+    'Arrows put the ones you want on top, the eye hides the rest — signing in stays either way.',
+  'Они по-прежнему подключены — нажми, и вернутся в верхнюю панель.':
+    'They stay connected — tap one and it returns to the bar above.',
+  'Откуда брать звук треков Spotify: из самого Spotify или подбирать через другие сервисы.':
+    'Where the sound of a Spotify track comes from: from Spotify itself, or matched through the other services.',
   'Аккаунт изменился: повтори действие': 'The account changed: try again',
   'Медиатека': 'Library',
   'Источник медиатеки': 'Library source',
@@ -427,7 +465,6 @@ export const EN: Record<string, string> = {
   'Очередь лентой обложек, текущая — крупно в центре': 'The queue as a row of covers, the one playing large in the middle',
   'Обложка в фигуре, перемотка — кольцо вокруг неё': 'The cover in a shape, seeking on a ring around it',
   'Цвета из обложки': 'Colours from the cover',
-  'Сайт перекрашивается под трек, который играет': 'The site takes the colours of the playing track',
   'Живой фон': 'Live background',
   'Фигуры позади медленно плывут и тянутся за мышью': 'Shapes behind drift slowly and follow the mouse',
   'Волна в плеере': 'Wave in the player',
@@ -451,6 +488,7 @@ export const EN: Record<string, string> = {
 
   // Connection check
   'ответ пустой': 'empty answer',
+  'в папках ничего не нашлось': 'nothing of it in your folders',
   '%s · аудио нет: %s': '%s · no audio: %s',
   '%s · аудио есть': '%s · audio available',
   'через расширение': 'via extension',
@@ -693,6 +731,7 @@ export const EN: Record<string, string> = {
 
 /** Counted words: the Russian "one" form → English singular and plural. */
 export const EN_PLURALS: Record<string, [string, string]> = {
+  'запись': ['entry', 'entries'],
   трек: ['track', 'tracks'],
   минута: ['minute', 'minutes'],
   подписчик: ['follower', 'followers'],

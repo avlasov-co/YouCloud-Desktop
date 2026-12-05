@@ -264,7 +264,8 @@
       raf = requestAnimationFrame(frame)
       const still = calm.matches
       // Every frame while the shape glides after the cover, which moves at the screen's rate.
-      if (now - drawn < (still ? 500 : gliding ? 0 : player.playing ? 33 : 66)) return
+      const gap = still ? 500 : gliding ? 0 : player.playing ? 33 : 66
+      if (now - drawn < (app.eco ? gap * 2 : gap)) return
       const dt = last ? Math.min(0.1, (now - last) / 1000) : 0
       last = drawn = now
       // The palette a few times a second: it changes with the track, not with every frame.

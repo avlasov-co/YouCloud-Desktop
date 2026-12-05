@@ -9,7 +9,7 @@
   import { remember } from '../lib/state.svelte'
   import { extensionCall, lastfmSignIn } from '../lib/extension'
   import * as lastfm from '../lib/services/lastfm'
-  import { resetScrobbles, scrobbling } from '../lib/scrobble.svelte'
+  import { flushPlays, resetScrobbles, scrobbling } from '../lib/scrobble.svelte'
   import { reason, toast } from '../lib/toast.svelte'
   import Icon from './Icon.svelte'
   import Switch from './Switch.svelte'
@@ -28,6 +28,7 @@
       lastfm.setKeys({ key: accounts.lf.key, secret: accounts.lf.secret })
       lastfm.setSessionKey(accounts.lf.session)
       scrobbling.on = true
+      void flushPlays()
     }
   })
 
@@ -85,6 +86,7 @@
           setLastFm({ key: accounts.lf!.key, secret: accounts.lf!.secret, session: lastfm.currentSessionKey() ?? '', name: who })
           scrobbling.on = true
           remember('lfScrobble', true)
+          void flushPlays()
           toast(tr('Last.fm подключён: %s', who))
         } catch (e) {
           if (!lastfm.awaitingAuthorisation(e)) {

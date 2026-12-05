@@ -16,6 +16,13 @@
   import Icon from './Icon.svelte'
   import ServiceGlyph from './ServiceGlyph.svelte'
 
+  // A service hidden in Settings must not stay the active one: the bar falls back to the first kept.
+  $effect(() => {
+    if (shown.services.length && !shown.services.some((s) => s.id === app.service)) {
+      setService(shown.services[0].id)
+    }
+  })
+
   let input = $state<HTMLInputElement>()
   let menu = $state(false)
   let profileButton: HTMLButtonElement
@@ -175,6 +182,7 @@
           </div>
           <button class="item" role="menuitem" onclick={() => place(libraryRoute)}><Icon name={libraryIcon} size={22} />{libraryLabel}</button>
           <button class="item" role="menuitem" onclick={() => place('friends')}><Icon name="group" size={22} />{tr('Друзья')}</button>
+          <button class="item" role="menuitem" onclick={() => place('history')}><Icon name="history" size={22} />{tr('Хронология')}</button>
           <button class="item" role="menuitem" onclick={() => place('settings')}><Icon name="settings" size={22} />{tr('Настройки')}</button>
         </div>
       {/if}
