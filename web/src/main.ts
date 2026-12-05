@@ -10,6 +10,10 @@ import './lib/login'
 import './lib/social.svelte'
 // Tells the helper what plays, for the status in Discord (and wakes it, so yt-dlp is ready early).
 import './lib/presence.svelte'
+// Scrobbles what plays to Last.fm. Imported here rather than left to Settings' card, so that what
+// plays while the listener is on any other page is still scrobbled — the watcher has to be running
+// from the start, not only while the page that configures it happens to be open.
+import './lib/scrobble.svelte'
 
 // The shapes covers and pictures morph between (lib/shapes), named once for the whole page.
 installShapes()
