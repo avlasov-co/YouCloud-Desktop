@@ -207,7 +207,7 @@ function explain(error: string): string {
 /** One of the extension's own asks: 'sc-token' (SoundCloud's session cookie), 'sc-renew' (a token
  *  other than [args].stale, soundcloud.com's session renewed), 'sc-login', 'ya-login'. */
 export async function extensionCall<T = unknown>(
-  name: 'sc-token' | 'sc-renew' | 'sc-login' | 'sc-request' | 'sc-captcha' | 'ya-login' | 'yt-account' | 'yt-login' | 'yt-cookies' | 'sp-token' | 'sp-renew' | 'sp-login' | 'ti-login' | 'helper' | 'am-login' | 'am-cookie' | 'lo-library' | 'lo-folders' | 'lo-add-folder' | 'lo-remove-folder' | 'lo-scan' | 'sp-native' | 'sp-ext-list' | 'sp-ext-enabled' | 'sp-ext-toggle' | 'sp-ext-remove' | 'sp-ext-browse' | 'sp-ext-install',
+  name: 'sc-token' | 'sc-renew' | 'sc-login' | 'sc-request' | 'sc-captcha' | 'ya-login' | 'yt-account' | 'yt-login' | 'yt-cookies' | 'sp-token' | 'sp-renew' | 'sp-login' | 'ti-login' | 'lf-login' | 'lf-login-close' | 'helper' | 'am-login' | 'am-cookie' | 'lo-library' | 'lo-folders' | 'lo-add-folder' | 'lo-remove-folder' | 'lo-scan' | 'sp-native' | 'sp-ext-list' | 'sp-ext-enabled' | 'sp-ext-toggle' | 'sp-ext-remove' | 'sp-ext-browse' | 'sp-ext-install',
   timeoutMs = 10_000,
   args?: Record<string, unknown>,
 ): Promise<T> {
@@ -361,3 +361,7 @@ export const spotifySupported = () => !!version && (builtIn() ? capabilities.has
 
 /** The app can open Tidal's own sign-in window and bring the code back to the page. */
 export const tidalSignIn = () => hostCan('ti')
+
+/** The app can open Last.fm's own allow page in a window of its own. A browser has no window to
+ *  open, so there Last.fm's page is opened as a tab and the listener looks back at this one. */
+export const lastfmSignIn = () => hostCan('lf')

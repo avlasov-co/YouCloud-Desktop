@@ -65,6 +65,9 @@ pub struct Services {
     /// Tidal: where it signs in, and where it sends the listener back with the code (ti_login.rs).
     pub ti_auth: Url,
     pub ti_return: Url,
+    /// Last.fm's allow page (lastfm.rs): the listener opens it in an app window and says yes there,
+    /// while the page keeps asking Last.fm whether the token has become a session.
+    pub lf_auth: Url,
     /// A self-test's fixtures: requests to them go out over plain HTTP on 127.0.0.1.
     pub fixture: Option<String>,
 }
@@ -100,6 +103,7 @@ impl Services {
             capture_am: vec!["https://amp-api.music.apple.com/".into()],
             ti_auth: u("https://auth.tidal.com/protocol/openid-connect/auth"),
             ti_return: u("https://tidal.com/complete"),
+            lf_auth: u("https://www.last.fm/api/auth/"),
             fixture: None,
         }
     }
@@ -130,6 +134,7 @@ impl Services {
             capture_am: vec![format!("{base}/amapi/")],
             ti_auth: u(&format!("{base}/ti/auth")),
             ti_return: u(&format!("{base}/ti/complete")),
+            lf_auth: u(&format!("{base}/lf/auth")),
             fixture: Some(base.to_owned()),
         }
     }
@@ -138,6 +143,15 @@ impl Services {
         let cfg = serde_json::json!({ "sc": self.capture_sc, "sp": self.capture_sp, "am": self.capture_am });
         format!("window.__ycCapture = {cfg};\n{CAPTURE_JS}")
     }
+}
+
+/// Whether [url] is an address a code may be taken from: https, or a self-test's fixture served
+/// over plain HTTP on the loopback (the only thing a test can bind).
+fn address_is_secure(url: &Url, fixture: Option<&str>) -> bool {
+    if url.scheme() == "https" {
+        return true;
+    }
+    fixture.is_some_and(|base| url.as_str().starts_with(&format!("{base}/")))
 }
 
 /// Yandex's token and its lifetime in seconds, when [url] is Yandex Music's return with one.
@@ -157,8 +171,11 @@ pub fn yandex_token_from(url: &Url, hosts: &[&str]) -> Option<(String, u64)> {
 /// loaded, so it is taken from the address before that page is asked for at all — the same way
 /// Yandex's token is caught. The code is only half of PKCE: without the verifier the page made, it
 /// buys nothing, which is what makes carrying the address through the bridge safe.
-pub fn tidal_code_from(url: &Url, host: &str, path: &str) -> Option<String> {
-    if url.scheme() != "https" || url.host_str()? != host {
+pub fn tidal_code_from(url: &Url, host: &str, path: &str, fixture: Option<&str>) -> Option<String> {
+    if !address_is_secure(url, fixture) {
+        return None;
+    }
+    if url.host_str()? != host {
         return None;
     }
     if !path.is_empty() && path != "/" && !url.path().starts_with(path) {
@@ -365,6 +382,16 @@ pub async fn call(app: &AppHandle, name: &str, args: Option<&Value>) -> Option<A
             Some(url) => ti_login(app, &url),
             None => Answer::error("no url"),
         },
+        // Last.fm: the page made the token and is asking for the session itself, so the app only
+        // shows Last.fm's allow page and takes it away when the page says the listener has agreed.
+        "lf-login" => match args.and_then(|a| a.get("url")).and_then(Value::as_str).and_then(|link| Url::parse(link).ok()) {
+            Some(url) => lf_login(app, &url),
+            None => Answer::error("no url"),
+        },
+        "lf-login-close" => {
+            close(app, "login-lf");
+            Answer::value(true)
+        }
         "sp-token" => Answer::value(cookie(app, &services(app).sp_cookie, "sp_dc").await.is_some()),
         "sp-renew" => Answer::value(sp_renew(app, &stale).await.map(|s| spotify_answer(&s))),
         _ => return None,
@@ -465,8 +492,9 @@ fn ti_login(app: &AppHandle, url: &Url) -> Answer {
     let handle = app.clone();
     let host = s.ti_return.host_str().unwrap_or_default().to_owned();
     let path = s.ti_return.path().to_owned();
+    let fixture = s.fixture.clone();
     let navigation = Box::new(move |u: &Url| {
-        let Some(code) = tidal_code_from(u, &host, &path) else { return true };
+        let Some(code) = tidal_code_from(u, &host, &path, fixture.as_deref()) else { return true };
         let app = handle.clone();
         tauri::async_runtime::spawn(async move {
             hand_over(&app, Token { kind: "ti-code".into(), token: code, expires_in: None, client_token: None, expires_at: None });
@@ -476,6 +504,38 @@ fn ti_login(app: &AppHandle, url: &Url) -> Answer {
         false
     });
     match open(app, Spec { label: "login-ti", url: url.clone(), visible: true, capture: None, user_agent: None, navigation: Some(navigation), popups: false }) {
+        Ok(_) => Answer::value(true),
+        Err(e) => Answer::error(e),
+    }
+}
+
+/// Whether [url] really is Last.fm's allow page: its host, and a path under its auth endpoint.
+///
+/// The token and api key ride in the query, so nothing here has to be read — only confirmed, so a
+/// page cannot ask the app to open an address of its choosing.
+pub fn lastfm_auth_check(url: &Url, host: &str, path: &str, fixture: Option<&str>) -> Result<(), &'static str> {
+    if !address_is_secure(url, fixture) {
+        return Err("not https");
+    }
+    if url.host_str() != Some(host) || !url.path().starts_with(path) {
+        return Err("not Last.fm's allow page");
+    }
+    Ok(())
+}
+
+/// Last.fm: shows its allow page. Unlike Tidal and Yandex there is no return address to catch —
+/// Last.fm's desktop flow has the app ask for a token, show the listener the allow page for it, and
+/// keep asking its own API until the token has become a session key. So the window only has to be a
+/// window; the page decides when it is done and asks for it to go away (`lf-login-close`).
+///
+/// The address is only accepted if it is Last.fm's own allow page, so a page cannot point the app's
+/// window anywhere it likes.
+fn lf_login(app: &AppHandle, url: &Url) -> Answer {
+    let s = services(app);
+    if let Err(e) = lastfm_auth_check(url, s.lf_auth.host_str().unwrap_or_default(), s.lf_auth.path(), s.fixture.as_deref()) {
+        return Answer::error(e);
+    }
+    match open(app, Spec { label: "login-lf", url: url.clone(), visible: true, capture: None, user_agent: None, navigation: None, popups: false }) {
         Ok(_) => Answer::value(true),
         Err(e) => Answer::error(e),
     }
@@ -581,15 +641,30 @@ mod tests {
     }
 
     #[test]
+    fn only_last_fms_own_allow_page_opens_a_window() {
+        let host = "www.last.fm";
+        let path = "/api/auth/";
+        assert!(lastfm_auth_check(&u("https://www.last.fm/api/auth/?api_key=K&token=T"), host, path, None).is_ok());
+        assert_eq!(lastfm_auth_check(&u("https://evil.test/api/auth/?api_key=K"), host, path, None).err(), Some("not Last.fm's allow page"));
+        assert_eq!(lastfm_auth_check(&u("https://www.last.fm/pay/premium"), host, path, None).err(), Some("not Last.fm's allow page"));
+        assert_eq!(lastfm_auth_check(&u("http://www.last.fm/api/auth/?api_key=K"), host, path, None).err(), Some("not https"));
+        // A self-test's fixture page is plain HTTP on the loopback, and is believed.
+        assert!(lastfm_auth_check(&u("http://127.0.0.1:9/lf/auth/?api_key=K&token=T"), "127.0.0.1", "/lf/auth/", Some("http://127.0.0.1:9")).is_ok());
+    }
+
+    #[test]
     fn tidal_code_is_taken_from_the_return_address_only() {
-        assert_eq!(tidal_code_from(&u("https://tidal.com/complete?code=C1&state=x"), "tidal.com", "/complete").as_deref(), Some("C1"));
+        assert_eq!(tidal_code_from(&u("https://tidal.com/complete?code=C1&state=x"), "tidal.com", "/complete", None).as_deref(), Some("C1"));
         // Nothing to take before the listener is back on Tidal's own address.
-        assert_eq!(tidal_code_from(&u("https://auth.tidal.com/auth?code=C1"), "tidal.com", "/complete"), None);
-        assert_eq!(tidal_code_from(&u("https://tidal.com/other?code=C1"), "tidal.com", "/complete"), None);
-        assert_eq!(tidal_code_from(&u("https://tidal.com/complete"), "tidal.com", "/complete"), None);
-        assert_eq!(tidal_code_from(&u("https://tidal.com/complete?code="), "tidal.com", "/complete"), None);
+        assert_eq!(tidal_code_from(&u("https://auth.tidal.com/auth?code=C1"), "tidal.com", "/complete", None), None);
+        assert_eq!(tidal_code_from(&u("https://tidal.com/other?code=C1"), "tidal.com", "/complete", None), None);
+        assert_eq!(tidal_code_from(&u("https://tidal.com/complete"), "tidal.com", "/complete", None), None);
+        assert_eq!(tidal_code_from(&u("https://tidal.com/complete?code="), "tidal.com", "/complete", None), None);
         // Plain http is not Tidal sending anyone anywhere.
-        assert_eq!(tidal_code_from(&u("http://tidal.com/complete?code=C1"), "tidal.com", "/complete"), None);
+        assert_eq!(tidal_code_from(&u("http://tidal.com/complete?code=C1"), "tidal.com", "/complete", None), None);
+        // A self-test's fixture is plain HTTP on the loopback, and is believed; nothing else is.
+        assert_eq!(tidal_code_from(&u("http://127.0.0.1:9/ti/complete?code=C1"), "127.0.0.1", "/ti/complete", Some("http://127.0.0.1:9")).as_deref(), Some("C1"));
+        assert_eq!(tidal_code_from(&u("http://127.0.0.1:9/ti/complete?code=C1"), "127.0.0.1", "/ti/complete", None), None);
     }
 
     #[test]

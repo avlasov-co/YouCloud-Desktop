@@ -664,6 +664,7 @@ export const EN: Record<string, string> = {
   'Ищется по тегу %s; устанавливается только то, что названо в манифесте.': 'Searches GitHub for the %s tag; only the files named in a manifest are installed.',
   'нужен интерфейс Spotify (%s)': "needs Spotify's own interface (%s)",
   // Last.fm and Tidal, added with the services themselves.
+  'Так сервис отдал этот трек': 'How the service delivered this track',
   'Last.fm подключён: %s': 'Last.fm connected: %s',
   'Last.fm не выдал токен': 'Last.fm did not give a token',
   'Last.fm: добавь ключ приложения в Настройках': 'Last.fm: add your app key in Settings',

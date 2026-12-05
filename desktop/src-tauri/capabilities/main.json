@@ -14,6 +14,7 @@
     "allow-selftest-phase",
     "allow-selftest-cookie",
     "allow-selftest-windows",
+    "allow-selftest-tidal-complete-loaded",
     "allow-selftest-visible",
     "allow-selftest-fixtures",
     "allow-selftest-close-main",

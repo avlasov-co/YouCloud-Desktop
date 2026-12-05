@@ -296,8 +296,13 @@ export function dislike(t: Track): Promise<void> | false {
 
 /** Where a track's sound is; [hls], an HLS playlist; [live], a broadcast's, with no length or end;
  *  [bridge], its playlist and pieces fetched through the extension (see hlsBridge.ts); [next], the
- *  other way to get sound for this track, tried when this one fails. */
-export type Stream = { url: string; hls: boolean; live?: boolean; bridge?: boolean; preview?: boolean; next?: () => Promise<Stream> }
+ *  other way to get sound for this track, tried when this one fails; [quality], what the service
+ *  says it actually sent for this track — a badge may only claim what is in here, never what the
+ *  catalog offered, because a stream is often stepped down from what was asked for. */
+export type Stream = { url: string; hls: boolean; live?: boolean; bridge?: boolean; preview?: boolean; next?: () => Promise<Stream>; quality?: StreamQuality }
+
+/** What came back with the sound itself, as opposed to what the catalog said a track could be. */
+export type StreamQuality = { lossless: boolean; label: string; bitrate?: number; sampleRate?: number; bitDepth?: number }
 
 /** Spotify and Apple Music are played by the desktop app itself, not by the page. */
 export function usesDesktopProvider(t?: Track): boolean {

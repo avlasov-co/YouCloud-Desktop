@@ -122,6 +122,13 @@ pub fn selftest_done(ok: bool, results: serde_json::Value) {
     std::process::exit(if ok { 0 } else { 1 });
 }
 
+/// Whether Tidal's return page ever loaded (tidal-lastfm.js): the code has to be caught off its
+/// address before that page is asked for, so false is what proves it was.
+#[tauri::command]
+pub fn selftest_tidal_complete_loaded() -> bool {
+    TI_COMPLETE_LOADED.load(std::sync::atomic::Ordering::SeqCst)
+}
+
 /// The windows open now, by label: a self-test sees sign-in windows come and go.
 #[tauri::command]
 pub fn selftest_windows(app: tauri::AppHandle) -> Vec<String> {
@@ -216,6 +223,9 @@ pub fn selftest_fixtures(app: tauri::AppHandle) -> String {
 /// a sign-in that leaves the session cookie, a site whose page sends its API the token, Yandex's
 /// return with #access_token. Served on 127.0.0.1; returns the base address.
 static PASSED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Set when Tidal's return page actually loaded. The code has to be caught off its address before
+/// that page is asked for, so this staying false is what proves it was.
+static TI_COMPLETE_LOADED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// [body] if [headers] sign the request one of the two right ways (apple_music.rs), else 401.
 fn am_fixture(headers: &axum::http::HeaderMap, body: &'static str) -> axum::response::Response {
@@ -289,6 +299,22 @@ pub async fn fixtures() -> std::io::Result<String> {
         .route("/amapi/v1/me/library/songs", get(|headers: axum::http::HeaderMap| async move {
             am_fixture(&headers, r#"{"data":[{"id":"i.abc","type":"library-songs","attributes":{"name":"Song","artistName":"Artist","albumName":"Album","durationInMillis":200000,"playParams":{"id":"i.abc","kind":"song","isLibrary":true,"catalogId":"123"}}},{"id":"i.up","type":"library-songs","attributes":{"name":"Library Only","artistName":"Me","durationInMillis":60000,"playParams":{"id":"i.up","kind":"song","isLibrary":true}}}],"meta":{"total":2}}"#)
         }))
+        // Tidal: its authorize page sends the listener back to its own /complete with a code, which
+        // the app must take from the address before that page is asked for at all. The page it would
+        // open is a page that fails the test if it ever loads.
+        .route("/ti/auth", {
+            let b = b.clone();
+            get(move || async move { page(None, format!("<script>location.href = '{b}/ti/complete?code=C1&state=x'</script>")) })
+        })
+        // Asking for this page is itself the failure: the code has to be caught off its address
+        // before it is requested, so the flag is set here rather than by the page's own script.
+        .route("/ti/complete", get(move || async move {
+            TI_COMPLETE_LOADED.store(true, std::sync::atomic::Ordering::SeqCst);
+            page(None, "<p>TIDAL COMPLETE LOADED: the code was not caught before the page</p>".into())
+        }))
+        // Last.fm's allow page: nothing to catch — the page polls its own API, and the app only has
+        // to show this and take it away when asked.
+        .route("/lf/auth/", get(move || async move { page(None, "<p>Last.fm: allow YouCloud?</p>".into()) }))
         .route("/flip", get(|| async {
             PASSED.store(true, std::sync::atomic::Ordering::SeqCst);
             "ok"

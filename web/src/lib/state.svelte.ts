@@ -357,6 +357,9 @@ export const player = $state({
   seeks: 0,
   /** What plays is a broadcast: no length, no seeking — «В эфире» where the progress is. */
   live: false,
+  /** What the service says it sent for what plays: only a stream's own answer goes in here, so a
+   *  quality mark never claims more than the file that is actually playing. Cleared with the track. */
+  quality: null as live.StreamQuality | null,
 })
 
 export const currentTrack = (): Track | undefined => (player.queue.length ? trackOf(player.queue[player.index]) : undefined)
@@ -537,6 +540,7 @@ async function loadCurrent(autoplay: boolean, startAt = 0, retry = 0, source?: (
   player.playing = false
   silent = false
   player.live = !!t?.live
+  player.quality = null
   player.position = player.live ? 0 : startAt
   player.duration = t?.duration ?? 0
   player.loading = !!t
@@ -558,6 +562,7 @@ async function loadCurrent(autoplay: boolean, startAt = 0, retry = 0, source?: (
     player.live = !!s.live
     if (s.live) player.duration = player.position = 0
     playingStream = s
+    player.quality = s.quality ?? null
     if (!retry && s.preview) toast(tr('SoundCloud даёт только отрывок этого трека'))
     hls = attach(audio, s, startAt, (e) => seq === loadSeq && recover(t, e))
     loaded = t.id

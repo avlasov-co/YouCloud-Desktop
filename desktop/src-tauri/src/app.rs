@@ -100,6 +100,7 @@ pub fn run() {
             selftest::selftest_phase,
             selftest::selftest_cookie,
             selftest::selftest_windows,
+            selftest::selftest_tidal_complete_loaded,
             selftest::selftest_visible,
             selftest::selftest_fixtures,
             selftest::selftest_close_main,

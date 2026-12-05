@@ -7,6 +7,7 @@
   import { onMount } from 'svelte'
   import { accounts, setLastFm } from '../lib/accounts.svelte'
   import { remember } from '../lib/state.svelte'
+  import { extensionCall, lastfmSignIn } from '../lib/extension'
   import * as lastfm from '../lib/services/lastfm'
   import { resetScrobbles, scrobbling } from '../lib/scrobble.svelte'
   import { reason, toast } from '../lib/toast.svelte'
@@ -60,13 +61,19 @@
   let poll: ReturnType<typeof setInterval> | undefined
 
   /** Opens Last.fm's allow page and asks for the session until the listener has said yes there.
-   *  Last.fm answers 14 until they do, so the asking is a poll and not a wait. */
+   *  Last.fm answers 14 until they do, so the asking is a poll and not a wait.
+   *
+   *  In the app the page goes in a window of its own — `window.open` does nothing in a webview, which
+   *  is why the button used to look dead — and that window is taken away once the listener agrees.
+   *  In a browser it opens as a tab, and this page is where the good news shows up. */
   async function connect() {
     error = null
     busy = true
     try {
       const { token, url } = await lastfm.beginAuth()
-      window.open(url, '_blank', 'noopener')
+      const inApp = lastfmSignIn()
+      if (inApp) await extensionCall('lf-login', 15_000, { url })
+      else window.open(url, '_blank', 'noopener')
       waiting = true
       poll = setInterval(async () => {
         try {
@@ -74,6 +81,7 @@
           clearInterval(poll)
           waiting = false
           busy = false
+          if (inApp) void extensionCall('lf-login-close', 5_000).catch(() => undefined)
           setLastFm({ key: accounts.lf!.key, secret: accounts.lf!.secret, session: lastfm.currentSessionKey() ?? '', name: who })
           scrobbling.on = true
           remember('lfScrobble', true)

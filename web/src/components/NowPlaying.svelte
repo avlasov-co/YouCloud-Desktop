@@ -156,6 +156,11 @@
             }}><Icon name="album" size={18} /><span class="ellipsis album-name">{t.album.title || tr('Альбом')}</span></button
           >
         {/if}
+        {#if player.quality}
+          <!-- What the service says it sent for this track, not what its catalog offered: a stream
+               stepped down from what was asked for says what it stepped down to. -->
+          <span class="chip quality" title={tr('Так сервис отдал этот трек')}>{player.quality.label}</span>
+        {/if}
       </div>
       {#key t.id}
         <h1 class="display title">{t.title}</h1>

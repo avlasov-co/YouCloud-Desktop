@@ -91,6 +91,8 @@ const stream = await ti.stream(t)
 assert.equal(stream.url, 'https://audio-saas.tidal.com/flac/file.flac')
 assert.equal(stream.hls, false, 'a FLAC manifest is the file itself, not a playlist of pieces')
 assert.ok(asked[0].url.includes('audioMode=HI_RES_LOSSLESS'), 'asks for the best first')
+assert.equal(stream.quality?.lossless, true, 'the answer says what it sent: lossless')
+assert.equal(stream.quality?.label, '24-бит / 96 кГц', 'the answer says how good it is')
 
 // A DASH manifest is a description rather than sound, and neither hls.js nor an <audio> can read an
 // MPD, so the file it describes is what has to play. Tidal's lossless is one segment for the whole
@@ -119,7 +121,11 @@ answers.set('/dash/file.mpd', MANY_SEGMENTS)
 answers.delete('/tracks/1234/playbackinfopostpaywall')
 answers.set('/tracks/1234/playbackinfopostpaywall/v2?audioMode=HI_RES_LOSSLESS', { manifests: { mimeType: 'application/dash+xml', urls: ['https://audio-saas.tidal.com/dash/file.mpd'] } })
 answers.set('/tracks/1234/playbackinfopostpaywall/v2?audioMode=LOSSLESS', { manifests: { mimeType: 'audio/flac', urls: ['https://audio-saas.tidal.com/lossless.flac'] } })
-assert.equal((await ti.stream(t)).url, 'https://audio-saas.tidal.com/lossless.flac', 'hi-res in pieces falls back to lossless as a file')
+const stepped = await ti.stream(t)
+assert.equal(stepped.url, 'https://audio-saas.tidal.com/lossless.flac', 'hi-res in pieces falls back to lossless as a file')
+// The badge may only say what came back: hi-res was asked for and refused, so it must not claim it.
+assert.equal(stepped.quality?.label, 'FLAC 16/44.1', 'what is reported is the quality that was served, not the one asked for')
+assert.equal(stepped.quality?.lossless, true)
 answers.delete('/tracks/1234/playbackinfopostpaywall/v2?audioMode=HI_RES_LOSSLESS')
 answers.delete('/tracks/1234/playbackinfopostpaywall/v2?audioMode=LOSSLESS')
 answers.delete('/dash/file.mpd')
@@ -135,6 +141,11 @@ assert.equal(ti.bestQuality(['LOW', 'HIGH']).lossless, false)
 assert.equal(ti.bestQuality(['LOW', 'HIGH']).label, '320 кбит')
 assert.equal(ti.bestQuality(['LOW', 'LOSSLESS']).label, 'FLAC 16/44.1')
 assert.equal(ti.bestQuality(['LOW'], { bitDepth: 24, sampleRate: 192000, audioMode: 'FLAC' }).lossless, true, 'a FLAC audioMode is hi-res even if the list is short')
+// A manifest that only says FLAC, with no bit depth, is CD lossless. A stream asks with only the
+// manifest's own word, so a hi-res ask that came back as a plain FLAC is reported as the FLAC.
+assert.equal(ti.bestQuality([], { mimeType: 'audio/flac' }).lossless, true)
+assert.equal(ti.bestQuality([], { mimeType: 'audio/flac' }).label, 'FLAC 16/44.1', 'a FLAC with no bit depth is CD lossless, not hi-res')
+assert.equal(ti.bestQuality(['LOW'], { mimeType: 'audio/mp4' }).lossless, false, 'a lossy container is not lossless')
 
 // A token that has run out is refreshed before anything is asked with it.
 accounts.setTidal({ token: 'OLD', refresh: 'RT', expiresAt: Date.now() - 1000, clientId: 'cid' })

@@ -28,7 +28,7 @@ use crate::{
 /// The extension version the bridge equals (the site checks what it can do by it): Masaki's.
 pub const BRIDGE_VERSION: &str = "0.13.0";
 /// Masaki's, less 'yt-video' (the helper's yt-dlp gives sound only; the site doesn't ask yet).
-pub const CAPABILITIES: [&str; 6] = ["sc-page-writes", "sp-login", "presence", "am", "local", "ti"];
+pub const CAPABILITIES: [&str; 7] = ["sc-page-writes", "sp-login", "presence", "am", "local", "ti", "lf"];
 
 /// The only Apple Music host the site may ask; the app may send the request on to the web
 /// player's API instead (apple_music.rs).

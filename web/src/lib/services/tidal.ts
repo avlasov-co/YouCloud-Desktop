@@ -141,9 +141,14 @@ export interface Quality {
   label: string
 }
 
-export function bestQuality(modes: string[] | undefined, manifest: { bitDepth?: number; sampleRate?: number; audioMode?: string } = {}): Quality {
+export function bestQuality(modes: string[] | undefined, manifest: { bitDepth?: number; sampleRate?: number; audioMode?: string; mimeType?: string } = {}): Quality {
   const list = modes ?? []
-  const hiRes = list.includes('HI_RES_LOSSLESS') || /^FLAC/i.test(manifest.audioMode ?? '')
+  // A manifest's own word about the file it sent outranks the list of modes: a hi-res ask that came
+  // back as a plain FLAC has to be reported as the FLAC that was sent, not as the ask. So a stream
+  // passes only what the manifest said about itself (see `stream`), while a catalog page, which has
+  // no file to read yet, passes the modes Tidal offered.
+  const flac = /^FLAC/i.test(manifest.audioMode ?? '') || /flac/i.test(manifest.mimeType ?? '')
+  const hiRes = list.includes('HI_RES_LOSSLESS') || (flac && ((manifest.bitDepth ?? 16) > 16 || (manifest.sampleRate ?? 0) > 48_000))
   if (hiRes) {
     return {
       mode: 'HI_RES_LOSSLESS',
@@ -153,7 +158,7 @@ export function bestQuality(modes: string[] | undefined, manifest: { bitDepth?: 
       label: manifest.bitDepth && manifest.sampleRate ? `${manifest.bitDepth}-бит / ${Math.round((manifest.sampleRate ?? 0) / 1000)} кГц` : 'Hi-Res FLAC',
     }
   }
-  if (list.includes('LOSSLESS')) return { mode: 'LOSSLESS', bitrate: 1411, sampleRate: 44100, bitDepth: 16, lossless: true, label: tr('FLAC 16/44.1') }
+  if (flac || list.includes('LOSSLESS')) return { mode: 'LOSSLESS', bitrate: 1411, sampleRate: 44100, bitDepth: 16, lossless: true, label: tr('FLAC 16/44.1') }
   if (list.includes('HIGH')) return { mode: 'HIGH', bitrate: 320, lossless: false, label: '320 кбит' }
   return { mode: 'LOW', bitrate: 96, lossless: false, label: '96 кбит' }
 }
@@ -177,14 +182,17 @@ export async function stream(t: Track): Promise<Stream> {
       const manifest = m.manifests ?? (m as any)
       const url = manifest.urls?.[0]
       if (!url) continue
+      // What the answer says it sent, not what the catalog promised: the badge is only as honest as
+      // the manifest that came back for this quality.
+      const sent = bestQuality([manifest.audioMode].filter((x): x is string => !!x), manifest)
       // A FLAC or MP3 manifest names the file itself: it plays as it is.
-      if (!/dash|mpd/i.test(manifest.mimeType ?? '') && !/\.mpd|[?&]format=MPD/i.test(url)) return { url, hls: false, live: false }
+      if (!/dash|mpd/i.test(manifest.mimeType ?? '') && !/\.mpd|[?&]format=MPD/i.test(url)) return { url, hls: false, live: false, quality: sent }
       // A DASH manifest is a description, not sound: hls.js cannot read an MPD and neither can an
       // <audio>, so the file it describes has to be taken out of it. Tidal's lossless is one
       // segment for the whole track, which makes that file playable as any other; a track split
       // into pieces is not, and is passed over for a quality that is.
       const file = await dashFile(url)
-      if (file) return { url: file, hls: false, live: false }
+      if (file) return { url: file, hls: false, live: false, quality: sent }
     } catch (e) {
       last = e
     }
