@@ -272,6 +272,19 @@ pub(crate) fn close(app: &AppHandle, label: &str) {
     }
 }
 
+/// Takes [label]'s window away once [limit] passes, unless it has gone by then.
+///
+/// For a sign-in nobody is watching: one whose window stays open because the page keeps asking a
+/// service rather than because the app is watching for something. On Windows a window is a whole
+/// browser process, so a sign-in that was opened and abandoned must not be kept forever.
+fn close_after(app: &AppHandle, label: &'static str, limit: Duration) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(limit).await;
+        close(&app, label);
+    });
+}
+
 pub(crate) struct Spec<'a> {
     pub label: &'a str,
     pub url: Url,
@@ -406,7 +419,7 @@ fn sc_login(app: &AppHandle) -> Answer {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         // SoundCloud keeps its session in the cookie oauth_token once signed in.
-        let done = poll(&app, "login-sc", Duration::from_secs(1), LOGIN_WINDOW, || {
+        poll(&app, "login-sc", Duration::from_secs(1), LOGIN_WINDOW, || {
             let app = app.clone();
             let url = s.sc_cookie.clone();
             async move {
@@ -420,9 +433,9 @@ fn sc_login(app: &AppHandle) -> Answer {
             }
         })
         .await;
-        if done {
-            close(&app, "login-sc");
-        }
+        // The attempt is over either way: a window the listener walked away from is a whole browser
+        // process on Windows, and nothing more will be learned from it.
+        close(&app, "login-sc");
     });
     Answer::value(true)
 }
@@ -468,7 +481,12 @@ fn ya_login(app: &AppHandle) -> Answer {
         false
     });
     match open(app, Spec { label: "login-ya", url: s.ya_login, visible: true, capture: None, user_agent: None, navigation: Some(navigation), popups: false }) {
-        Ok(_) => Answer::value(true),
+        Ok(_) => {
+            // Nothing polls this window — the code arrives by navigation or not at all — so an
+            // abandoned sign-in needs a deadline of its own.
+            close_after(app, "login-ya", LOGIN_WINDOW);
+            Answer::value(true)
+        }
         Err(e) => Answer::error(e),
     }
 }
@@ -504,7 +522,10 @@ fn ti_login(app: &AppHandle, url: &Url) -> Answer {
         false
     });
     match open(app, Spec { label: "login-ti", url: url.clone(), visible: true, capture: None, user_agent: None, navigation: Some(navigation), popups: false }) {
-        Ok(_) => Answer::value(true),
+        Ok(_) => {
+            close_after(app, "login-ti", LOGIN_WINDOW);
+            Answer::value(true)
+        }
         Err(e) => Answer::error(e),
     }
 }
@@ -536,7 +557,12 @@ fn lf_login(app: &AppHandle, url: &Url) -> Answer {
         return Answer::error(e);
     }
     match open(app, Spec { label: "login-lf", url: url.clone(), visible: true, capture: None, user_agent: None, navigation: None, popups: false }) {
-        Ok(_) => Answer::value(true),
+        Ok(_) => {
+            // The page asks Last.fm itself, so the app is not watching anything: without this an
+            // allow page left open would sit there for the rest of the session.
+            close_after(app, "login-lf", LOGIN_WINDOW);
+            Answer::value(true)
+        }
         Err(e) => Answer::error(e),
     }
 }
@@ -558,8 +584,10 @@ fn yt_login(app: &AppHandle) -> Answer {
             // Signed in to Google: YouTube is "signed in" for the site now — it should look again.
             let _ = app.emit_to("main", "yc:event", serde_json::json!({ "kind": "session", "service": "yt" }));
             tokio::time::sleep(Duration::from_millis(1500)).await;
-            close(&app, "login-yt");
         }
+        // The attempt is over either way: a window the listener walked away from is a whole browser
+        // process on Windows, and nothing more will be learned from it.
+        close(&app, "login-yt");
     });
     Answer::value(true)
 }
@@ -580,7 +608,7 @@ fn sp_login(app: &AppHandle) -> Answer {
     };
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        let done = poll(&app, "login-sp", Duration::from_millis(500), LOGIN_WINDOW, || async {
+        poll(&app, "login-sp", Duration::from_millis(500), LOGIN_WINDOW, || async {
             let Some(session) = spotify_from(&app, &w, &s.sp_cookie).await else { return false };
             let answer = spotify_answer(&session);
             *app.state::<AppState>().logins.spotify.lock().unwrap() = Some(session);
@@ -594,9 +622,8 @@ fn sp_login(app: &AppHandle) -> Answer {
             true
         })
         .await;
-        if done {
-            close(&app, "login-sp");
-        }
+        // Signed in or not, the attempt is over: see sc_login.
+        close(&app, "login-sp");
     });
     Answer::value(true)
 }
