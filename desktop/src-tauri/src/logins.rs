@@ -62,6 +62,9 @@ pub struct Services {
     pub am_official_api: String,
     pub am_web_api: String,
     pub capture_am: Vec<String>,
+    /// Tidal: where it signs in, and where it sends the listener back with the code (ti_login.rs).
+    pub ti_auth: Url,
+    pub ti_return: Url,
     /// A self-test's fixtures: requests to them go out over plain HTTP on 127.0.0.1.
     pub fixture: Option<String>,
 }
@@ -95,6 +98,8 @@ impl Services {
             am_official_api: "https://api.music.apple.com".into(),
             am_web_api: "https://amp-api.music.apple.com".into(),
             capture_am: vec!["https://amp-api.music.apple.com/".into()],
+            ti_auth: u("https://auth.tidal.com/protocol/openid-connect/auth"),
+            ti_return: u("https://tidal.com/complete"),
             fixture: None,
         }
     }
@@ -123,6 +128,8 @@ impl Services {
             am_official_api: format!("{base}/amapi"),
             am_web_api: format!("{base}/amapi"),
             capture_am: vec![format!("{base}/amapi/")],
+            ti_auth: u(&format!("{base}/ti/auth")),
+            ti_return: u(&format!("{base}/ti/complete")),
             fixture: Some(base.to_owned()),
         }
     }
@@ -142,6 +149,25 @@ pub fn yandex_token_from(url: &Url, hosts: &[&str]) -> Option<(String, u64)> {
     let token = pairs.iter().find(|(k, _)| k == "access_token").map(|(_, v)| v.clone()).filter(|t| !t.is_empty())?;
     let expires = pairs.iter().find(|(k, _)| k == "expires_in").and_then(|(_, v)| v.parse().ok()).unwrap_or(0);
     Some((token, expires))
+}
+
+/// The whole return address, when [url] is where Tidal sent the listener back to with a code.
+///
+/// Tidal hands the code over on the query of its own page, which the app cannot read once it has
+/// loaded, so it is taken from the address before that page is asked for at all — the same way
+/// Yandex's token is caught. The code is only half of PKCE: without the verifier the page made, it
+/// buys nothing, which is what makes carrying the address through the bridge safe.
+pub fn tidal_code_from(url: &Url, host: &str, path: &str) -> Option<String> {
+    if url.scheme() != "https" || url.host_str()? != host {
+        return None;
+    }
+    if !path.is_empty() && path != "/" && !url.path().starts_with(path) {
+        return None;
+    }
+    url.query_pairs()
+        .find(|(k, _)| k == "code")
+        .map(|(_, v)| v.into_owned())
+        .filter(|v| !v.is_empty())
 }
 
 #[derive(Debug, Clone)]
@@ -333,6 +359,12 @@ pub async fn call(app: &AppHandle, name: &str, args: Option<&Value>) -> Option<A
         "yt-login" => yt_login(app),
         "yt-account" => Answer::value(youtube_auth::signed_in(&Jar(cookies::for_url(app, services(app).yt_cookie.as_str()).await))),
         "sp-login" => sp_login(app),
+        // The page built this address a moment ago and holds the verifier that goes with the code
+        // Tidal hands back, so the app only carries the address and watches for the return.
+        "ti-login" => match args.and_then(|a| a.get("url")).and_then(Value::as_str).and_then(|link| Url::parse(link).ok()) {
+            Some(url) => ti_login(app, &url),
+            None => Answer::error("no url"),
+        },
         "sp-token" => Answer::value(cookie(app, &services(app).sp_cookie, "sp_dc").await.is_some()),
         "sp-renew" => Answer::value(sp_renew(app, &stale).await.map(|s| spotify_answer(&s))),
         _ => return None,
@@ -409,6 +441,41 @@ fn ya_login(app: &AppHandle) -> Answer {
         false
     });
     match open(app, Spec { label: "login-ya", url: s.ya_login, visible: true, capture: None, user_agent: None, navigation: Some(navigation), popups: false }) {
+        Ok(_) => Answer::value(true),
+        Err(e) => Answer::error(e),
+    }
+}
+
+/// Tidal: opens Tidal's own allow page, whose address the page made (it holds the PKCE verifier),
+/// and catches the code Tidal puts on the return address before that page is asked for.
+///
+/// The address is only accepted if it is Tidal's real authorize endpoint sending the listener back
+/// to the address this build expects, so a page cannot point the app's window anywhere it likes.
+fn ti_login(app: &AppHandle, url: &Url) -> Answer {
+    let s = services(app);
+    if url.host_str() != s.ti_auth.host_str() || !url.path().starts_with(s.ti_auth.path()) {
+        return Answer::error("not Tidal's sign-in address");
+    }
+    let Some(redirect) = url.query_pairs().find(|(k, _)| k == "redirect_uri").map(|(_, v)| v.into_owned()) else {
+        return Answer::error("no redirect_uri");
+    };
+    if Url::parse(&redirect).ok().as_ref().map(|r| r.host_str() != s.ti_return.host_str()).unwrap_or(true) {
+        return Answer::error("Tidal is not sending you back to tidal.com");
+    }
+    let handle = app.clone();
+    let host = s.ti_return.host_str().unwrap_or_default().to_owned();
+    let path = s.ti_return.path().to_owned();
+    let navigation = Box::new(move |u: &Url| {
+        let Some(code) = tidal_code_from(u, &host, &path) else { return true };
+        let app = handle.clone();
+        tauri::async_runtime::spawn(async move {
+            hand_over(&app, Token { kind: "ti-code".into(), token: code, expires_in: None, client_token: None, expires_at: None });
+            close(&app, "login-ti");
+        });
+        // The code is all that's wanted; Tidal's own page has nothing to show.
+        false
+    });
+    match open(app, Spec { label: "login-ti", url: url.clone(), visible: true, capture: None, user_agent: None, navigation: Some(navigation), popups: false }) {
         Ok(_) => Answer::value(true),
         Err(e) => Answer::error(e),
     }
@@ -503,4 +570,35 @@ async fn sp_renew(app: &AppHandle, stale: &str) -> Option<SpotifySession> {
     let session = found.into_inner().unwrap()?;
     *current = Some(session.clone());
     Some(session)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn u(s: &str) -> Url {
+        s.parse().unwrap()
+    }
+
+    #[test]
+    fn tidal_code_is_taken_from_the_return_address_only() {
+        assert_eq!(tidal_code_from(&u("https://tidal.com/complete?code=C1&state=x"), "tidal.com", "/complete").as_deref(), Some("C1"));
+        // Nothing to take before the listener is back on Tidal's own address.
+        assert_eq!(tidal_code_from(&u("https://auth.tidal.com/auth?code=C1"), "tidal.com", "/complete"), None);
+        assert_eq!(tidal_code_from(&u("https://tidal.com/other?code=C1"), "tidal.com", "/complete"), None);
+        assert_eq!(tidal_code_from(&u("https://tidal.com/complete"), "tidal.com", "/complete"), None);
+        assert_eq!(tidal_code_from(&u("https://tidal.com/complete?code="), "tidal.com", "/complete"), None);
+        // Plain http is not Tidal sending anyone anywhere.
+        assert_eq!(tidal_code_from(&u("http://tidal.com/complete?code=C1"), "tidal.com", "/complete"), None);
+    }
+
+    #[test]
+    fn yandex_token_is_taken_from_the_fragment_only() {
+        let hosts = ["music.yandex.ru"];
+        let (token, expires) = yandex_token_from(&u("https://music.yandex.ru/#access_token=T&expires_in=12"), &hosts).unwrap();
+        assert_eq!(token, "T");
+        assert_eq!(expires, 12);
+        assert!(yandex_token_from(&u("https://music.yandex.ru/?access_token=T"), &hosts).is_none(), "query is not the fragment");
+        assert!(yandex_token_from(&u("https://evil.test/#access_token=T"), &hosts).is_none());
+    }
 }

@@ -6,7 +6,7 @@
 import { tr } from './i18n.svelte'
 import { accounts, setAppleMusic, setSoundCloud, setSpotify, setTidal, setYandex } from './accounts.svelte'
 import type { Service } from './catalog'
-import { appleMusicSupported, extension, extensionCall, onAppleMusicToken, onHostEvent, onSpotifyToken, onToken, spotifySupported, type SpotifyTokenPayload } from './extension'
+import { appleMusicSupported, extension, extensionCall, onAppleMusicToken, onHostEvent, onSpotifyToken, onTidalCode, onToken, spotifySupported, tidalSignIn, type SpotifyTokenPayload } from './extension'
 import { invalidateServiceHomeCache, liveYtAccountKey, markYtAccountResolved } from './homeCache'
 import * as applemusic from './services/applemusic'
 import * as soundcloud from './services/soundcloud'
@@ -99,6 +99,16 @@ onSpotifyToken(async (session) => {
   } catch (e) {
     if (waiter) waiter.reject(e)
     else toast(tr('Вход не удался: %s', reason(e)))
+  }
+})
+
+// The app's Tidal window caught the code: finish the exchange the page started with its verifier.
+onTidalCode(async (code) => {
+  try {
+    const name = await useTidal(code)
+    toast(tr('%s подключён', name))
+  } catch (e) {
+    toast(tr('Вход не удался: %s', reason(e)))
   }
 })
 
@@ -228,20 +238,32 @@ export async function connectSpotify(pasted?: string): Promise<void> {
  * browser made, so a pasted address from anywhere else cannot be traded.
  */
 export async function connectTidal(link: string): Promise<void> {
-  const code = tidal.codeFrom(link)
-  await tidal.exchange(code)
-  accounts.ti = { ...accounts.ti!, name: 'Tidal' }
-  void invalidateServiceHomeCache('ti')
+  await useTidal(tidal.codeFrom(link))
   toast(tr('Tidal подключён'))
 }
 
+/** Tidal's code, from either half of the sign-in: the app's own window, or an address brought back. */
+async function useTidal(code: string) {
+  await tidal.exchange(code)
+  accounts.ti = { ...accounts.ti!, name: 'Tidal' }
+  void invalidateServiceHomeCache('ti')
+  return 'Tidal'
+}
+
 /**
- * Starts a Tidal sign-in: makes this browser the PKCE half, opens Tidal's own allow page, and says
- * so the page can ask for the address Tidal returns the listener to. The verifier only exists here,
- * so the sign-in has to be finished in the same browser it started in.
+ * Starts a Tidal sign-in: makes this browser the PKCE half and opens Tidal's own allow page. The
+ * verifier only exists here, so the sign-in has to be finished in the same browser it started in.
+ *
+ * In the app the page opens in the app's own window, which watches for the address Tidal sends the
+ * listener back to and hands the code straight to [useTidal] — nothing to copy. In a browser no one
+ * can watch that address, so the listener brings it back by hand.
  */
 export async function startTidal(): Promise<void> {
   const link = await tidal.authUrl()
+  if ((await extension()) && tidalSignIn()) {
+    await extensionCall('ti-login', 15_000, { url: link })
+    return
+  }
   window.open(link, '_blank', 'noopener')
 }
 

@@ -63,5 +63,7 @@ mod tests {
         assert!(p.is_soundcloud("cf-hls-media.sndcdn.com"));
         assert!(p.profile_of("s82vla.storage.yandex.net").is_some(), "Yandex audio storage");
         assert!(!p.is_soundcloud("api.music.yandex.net"));
+        // Last.fm scrobbling goes through the same relay: refused, nothing is scrobbled.
+        assert!(p.profile_of("ws.audioscrobbler.com").is_some(), "Last.fm scrobbling");
     }
 }

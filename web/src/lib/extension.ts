@@ -41,6 +41,7 @@ type SpTokenListener = (session: SpotifyTokenPayload) => void
 const tokenListeners: Record<'ya' | 'sc', TokenListener[]> = { ya: [], sc: [] }
 const spTokenListeners: SpTokenListener[] = []
 const amTokenListeners: ((token: string) => void)[] = []
+const tiCodeListeners: ((code: string) => void)[] = []
 
 addEventListener('message', (event) => {
   if (event.source !== window || event.origin !== location.origin) return
@@ -72,6 +73,8 @@ addEventListener('message', (event) => {
     spTokenListeners.forEach((f) => f(payload))
   } else if (data.kind === 'am-token' && typeof data.token === 'string') {
     amTokenListeners.forEach((f) => f(data.token))
+  } else if (data.kind === 'ti-code' && typeof data.token === 'string') {
+    tiCodeListeners.forEach((f) => f(data.token))
   }
 })
 
@@ -204,7 +207,7 @@ function explain(error: string): string {
 /** One of the extension's own asks: 'sc-token' (SoundCloud's session cookie), 'sc-renew' (a token
  *  other than [args].stale, soundcloud.com's session renewed), 'sc-login', 'ya-login'. */
 export async function extensionCall<T = unknown>(
-  name: 'sc-token' | 'sc-renew' | 'sc-login' | 'sc-request' | 'sc-captcha' | 'ya-login' | 'yt-account' | 'yt-login' | 'yt-cookies' | 'sp-token' | 'sp-renew' | 'sp-login' | 'helper' | 'am-login' | 'am-cookie' | 'lo-library' | 'lo-folders' | 'lo-add-folder' | 'lo-remove-folder' | 'lo-scan' | 'sp-native' | 'sp-ext-list' | 'sp-ext-enabled' | 'sp-ext-toggle' | 'sp-ext-remove' | 'sp-ext-browse' | 'sp-ext-install',
+  name: 'sc-token' | 'sc-renew' | 'sc-login' | 'sc-request' | 'sc-captcha' | 'ya-login' | 'yt-account' | 'yt-login' | 'yt-cookies' | 'sp-token' | 'sp-renew' | 'sp-login' | 'ti-login' | 'helper' | 'am-login' | 'am-cookie' | 'lo-library' | 'lo-folders' | 'lo-add-folder' | 'lo-remove-folder' | 'lo-scan' | 'sp-native' | 'sp-ext-list' | 'sp-ext-enabled' | 'sp-ext-toggle' | 'sp-ext-remove' | 'sp-ext-browse' | 'sp-ext-install',
   timeoutMs = 10_000,
   args?: Record<string, unknown>,
 ): Promise<T> {
@@ -339,6 +342,11 @@ export function onAppleMusicToken(listener: (token: string) => void) {
   amTokenListeners.push(listener)
 }
 
+/** The code Tidal put on its return address, caught by the app's own sign-in window. */
+export function onTidalCode(listener: (code: string) => void) {
+  tiCodeListeners.push(listener)
+}
+
 export function onSpotifyToken(listener: SpTokenListener) {
   spTokenListeners.push(listener)
 }
@@ -350,3 +358,6 @@ export const appleMusicSupported = () => hostCan('am')
 export const localSupported = () => hostCan('local')
 
 export const spotifySupported = () => !!version && (builtIn() ? capabilities.has('sp-login') : !older(version, [0, 10, 0]))
+
+/** The app can open Tidal's own sign-in window and bring the code back to the page. */
+export const tidalSignIn = () => hostCan('ti')

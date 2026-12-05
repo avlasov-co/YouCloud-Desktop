@@ -144,6 +144,11 @@ fn challenge_script(url: &str, origin: &str) -> String {
     )
 }
 
+/// How long the hidden page may sit between writes before it is released. It is a whole webview —
+/// on Windows a browser process of its own — and writes are rare, so keeping it loaded forever
+/// costs more than loading it again when the next one comes.
+const PAGE_IDLE: Duration = Duration::from_secs(90);
+
 #[derive(Default)]
 struct PageState {
     /// Moves on with every navigation of the page: a result or a captcha belongs to one document.
@@ -155,6 +160,8 @@ struct PageState {
 #[derive(Default)]
 pub struct ScPages {
     state: tokio::sync::Mutex<PageState>,
+    /// Bumped on every use of the page, readable without the lock so a reaper can check itself.
+    used: Arc<AtomicU64>,
 }
 
 async fn eval_json(w: &WebviewWindow, script: &str) -> Option<Value> {
@@ -176,6 +183,7 @@ fn origin_of(u: &Url) -> String {
 
 /// The hidden SoundCloud page, loaded and settled.
 async fn page(app: &AppHandle, st: &PageState) -> Result<WebviewWindow, String> {
+    app.state::<AppState>().sc_pages.used.fetch_add(1, Ordering::SeqCst);
     let s = app.state::<AppState>().services.clone();
     let origin = origin_of(&s.sc_page);
     if let Some(w) = app.get_webview_window(LABEL) {
@@ -258,11 +266,38 @@ impl ScPages {
             // Back from the check and retried: the page has done its part.
             let _ = w.hide();
         }
+        self.reap_when_idle(app, &st);
         Ok(serde_json::json!({ "status": status, "body": body }))
+    }
+
+    /// Releases the hidden page once it has been idle, unless a captcha is still waiting on it.
+    /// A page that is needed again simply gets a newer counter, and this promise does nothing.
+    ///
+    /// Called with the state already locked, so it reads [st] through the caller and re-checks
+    /// through atomics afterwards rather than trying to take the same lock again.
+    fn reap_when_idle(&self, app: &AppHandle, st: &PageState) {
+        if st.challenge.is_some() {
+            return;
+        }
+        let used = self.used.load(Ordering::SeqCst);
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(PAGE_IDLE).await;
+            // A write that started meanwhile took a newer counter; so does it stay.
+            let still_idle = app.state::<AppState>().sc_pages.used.load(Ordering::SeqCst) == used;
+            if still_idle {
+                if let Some(w) = app.get_webview_window(LABEL) {
+                    let _ = w.destroy();
+                }
+            }
+        });
     }
 
     pub async fn show_challenge(&self, app: &AppHandle, args: &Value) -> Result<Value, String> {
         let stale = || "Проверка SoundCloud устарела: повтори действие".to_string();
+        // A listener may take a while with a captcha: keep the page it is drawn in for as long as
+        // it has only just been asked for.
+        self.used.fetch_add(1, Ordering::SeqCst);
         let url = args["url"].as_str().and_then(challenge_url).ok_or_else(stale)?;
         let st = self.state.lock().await;
         let w = app.get_webview_window(LABEL).ok_or_else(stale)?;

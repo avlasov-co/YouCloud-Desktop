@@ -68,6 +68,13 @@
       "profile": {}
     },
     {
+      "$comment": "Last.fm scrobbling: the listener's own api_key and the signature travel in the query, so nothing about the request needs the site's own identity. Without this entry the desktop app's relay refuses the host and nothing is scrobbled.",
+      "suffixes": [
+        "audioscrobbler.com"
+      ],
+      "profile": {}
+    },
+    {
       "$comment": "Tidal: its OAuth lives on auth.tidal.com, the catalog and stream URLs on api.tidal.com, artwork on image.tidal.com. The bearer token travels as Authorization, which is passed through as it is.",
       "suffixes": [
         "tidal.com",

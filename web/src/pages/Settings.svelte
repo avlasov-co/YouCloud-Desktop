@@ -9,7 +9,7 @@
   import { avatarUrl, setShareListening, shownName, signOut, social, socialMessage, type ShowcaseItem } from '../lib/social.svelte'
   import AccountForm from '../components/AccountForm.svelte'
   import { accounts } from '../lib/accounts.svelte'
-  import { desktopHost } from '../lib/extension'
+  import { desktopHost, tidalSignIn } from '../lib/extension'
   import { enabled as nativeSpotifyEnabled, setEnabled as setNativeSpotifyEnabled, status, type NativeStatus } from '../lib/spotifyNative'
   import * as live from '../lib/live'
   import { connect, connectAppleMusic, connectSoundCloud, connectSpotify, connectTidal, disconnect, refreshYouTube } from '../lib/login'
@@ -101,9 +101,10 @@
     errors[svc] = ''
     try {
       await connect(svc)
-      // Tidal sends the listener to its own page and back to an address this page cannot watch, so
-      // the box for that address appears as soon as the allow page is open.
-      if (svc === 'ti') pasting = 'ti'
+      if (svc === 'ti' && !tidalSignIn()) pasting = 'ti'
+      // In a browser Tidal sends the listener back to an address no one can watch, so the box for
+      // that address appears at once. In the app its own window catches the code, so there is
+      // nothing to paste and the row simply waits for the window to come back.
     } catch (e) {
       errors[svc] = reason(e)
       toast(errors[svc]!)
