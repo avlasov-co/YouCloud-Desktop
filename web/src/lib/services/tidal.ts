@@ -170,19 +170,98 @@ export async function stream(t: Track): Promise<Stream> {
   let last: unknown = null
   for (const mode of want) {
     try {
-      const m = await api<{ manifests?: { audioMode?: string; mimeType?: string; urls?: string[] }; [k: string]: any }>(`/tracks/${id}/playbackinfopostpaywall/v2?audioMode=${mode}&manifestMimeTypes=${encodeURIComponent('audio/flac,audio/mpeg')}`)
+      const m = await api<{ manifests?: { audioMode?: string; mimeType?: string; urls?: string[] }; [k: string]: any }>(
+        `/tracks/${id}/playbackinfopostpaywall/v2?audioMode=${mode}&manifestMimeTypes=${encodeURIComponent('audio/flac,audio/mpeg')}`,
+      )
       last = m
-      const urls = m.manifests?.urls ?? (m as any).urls
-      const url = urls?.[0]
+      const manifest = m.manifests ?? (m as any)
+      const url = manifest.urls?.[0]
       if (!url) continue
-      // A FLAC manifest is the file itself; a DASH one is a playlist of pieces.
-      const dash = /dash|mpd/i.test(m.manifests?.mimeType ?? '') || /\.mpd/.test(url)
-      return { url, hls: dash, live: false }
+      // A FLAC or MP3 manifest names the file itself: it plays as it is.
+      if (!/dash|mpd/i.test(manifest.mimeType ?? '') && !/\.mpd|[?&]format=MPD/i.test(url)) return { url, hls: false, live: false }
+      // A DASH manifest is a description, not sound: hls.js cannot read an MPD and neither can an
+      // <audio>, so the file it describes has to be taken out of it. Tidal's lossless is one
+      // segment for the whole track, which makes that file playable as any other; a track split
+      // into pieces is not, and is passed over for a quality that is.
+      const file = await dashFile(url)
+      if (file) return { url: file, hls: false, live: false }
     } catch (e) {
       last = e
     }
   }
   throw last instanceof Error ? last : new Error(tr('Tidal не отдал звук'))
+}
+
+/**
+ * The one file a DASH manifest describes, or nothing when it describes several.
+ *
+ * Tidal's lossless is a single segment holding the whole FLAC, so the manifest's template names one
+ * address and that address is the track. A manifest with more than one segment would need a real
+ * DASH player, which this app has no reason to carry: the caller takes a lower quality instead.
+ */
+export async function dashFile(mpdUrl: string): Promise<string | null> {
+  let mpd: string
+  try {
+    mpd = await (await request(mpdUrl, { headers: { accept: 'application/dash+xml' } })).text()
+  } catch {
+    return null
+  }
+  return dashFileFrom(mpd, mpdUrl)
+}
+
+/** The same, from the manifest's text — what the test can exercise without a network. */
+export function dashFileFrom(mpd: string, at: string): string | null {
+  // Only the audio matters: a video AdaptationSet would be a different kind of stream entirely.
+  const sets = mpd.match(/<AdaptationSet[\s\S]*?<\/AdaptationSet>/g) ?? []
+  const audio = sets.find((s) => /audio/i.test(s)) ?? sets[0]
+  if (!audio) return null
+  const template = audio.match(/<SegmentTemplate\b[^>]*>/)?.[0]
+  if (!template) return null
+  const attr = (name: string) => template.match(new RegExp(`[ \\t]${name}="([^"]*)"`))?.[1]
+  const media = attr('media')
+  if (!media) return null
+
+  // How many pieces the sound is in. One piece is the whole track and plays as a file; more than
+  // one needs a DASH player, which is what this refuses to be.
+  const timeline = audio.match(/<SegmentTimeline\b[\s\S]*?(?:<\/SegmentTimeline>|\/>)/)?.[0]
+  let pieces: number
+  let time = '0'
+  if (timeline) {
+    const spans = [...timeline.matchAll(/<S\b([^>]*)>/g)].map((m) => ({
+      t: m[1].match(/\bt="(\d+)"/)?.[1],
+      r: Number(m[1].match(/\br="(-?\d+)"/)?.[1] ?? '0'),
+    }))
+    pieces = spans.reduce((n, s) => n + (s.r > 0 ? s.r + 1 : 1), 0)
+    time = spans[0]?.t ?? '0'
+  } else {
+    const duration = Number(attr('duration'))
+    const timescale = Number(attr('timescale') || '1')
+    const total = secondsOf(mpd.match(/mediaPresentationDuration="([^"]+)"/)?.[1]) || secondsOf(mpd.match(/<Period\b[^>]*\bduration="([^"]+)"/)?.[1])
+    if (!Number.isFinite(duration) || duration <= 0 || !Number.isFinite(timescale) || timescale <= 0) return null
+    pieces = total > 0 ? Math.max(1, Math.ceil(total / (duration / timescale))) : 1
+  }
+  if (pieces !== 1) return null
+
+  const base = audio.match(/<BaseURL>([^<]+)<\/BaseURL>/)?.[1] ?? mpd.match(/<BaseURL>([^<]+)<\/BaseURL>/)?.[1] ?? ''
+  const filled = media
+    .replace(/\$Number\$/g, '1')
+    .replace(/\$Time\$/g, time)
+    .replace(/\$RepresentationID\$/g, audio.match(/Representation\b[^>]*\bid="([^"]*)"/)?.[1] ?? '')
+    .replace(/\$\w+%0\d+d\$/g, '1')
+    .replace(/\$\w+\$/g, '')
+  if (/\$/.test(filled)) return null
+  try {
+    return new URL(filled, base || at).toString()
+  } catch {
+    return null
+  }
+}
+
+/** "PT1M2.5S" as seconds, or 0 when it is not a length this can read. */
+function secondsOf(iso: string | undefined): number {
+  const m = iso?.match(/^PT(?:(\d+)H)?(?:(\d+)M)?(?:([\d.]+)S)?$/)
+  if (!m) return 0
+  return Number(m[1] ?? 0) * 3600 + Number(m[2] ?? 0) * 60 + Number(m[3] ?? 0)
 }
 
 export const streamFailed = (_t: Track) => false

@@ -37,7 +37,12 @@ let status = 200
 const net = {
   request: async (url, init = {}) => {
     asked.push({ url, method: init.method ?? 'GET', headers: init.headers ?? {}, body: init.body })
-    for (const [match, body] of answers) if (url.includes(match)) return { ok: status === 200, status, json: async () => body, text: async () => JSON.stringify(body) }
+    // A string answer is a document (a DASH manifest); anything else stands for a JSON body.
+    for (const [match, body] of answers)
+      if (url.includes(match)) {
+        const text = typeof body === 'string' ? body : JSON.stringify(body)
+        return { ok: status === 200, status, json: async () => body, text: async () => text }
+      }
     return { ok: status === 200, status, json: async () => ({}), text: async () => '{}' }
   },
   HttpError: class HttpError extends Error { constructor(s, b, u) { super(`HTTP ${s}`); Object.assign(this, { status: s, body: b, url: u }) } },
@@ -87,9 +92,43 @@ assert.equal(stream.url, 'https://audio-saas.tidal.com/flac/file.flac')
 assert.equal(stream.hls, false, 'a FLAC manifest is the file itself, not a playlist of pieces')
 assert.ok(asked[0].url.includes('audioMode=HI_RES_LOSSLESS'), 'asks for the best first')
 
-// A DASH manifest is pieces, and says so.
+// A DASH manifest is a description rather than sound, and neither hls.js nor an <audio> can read an
+// MPD, so the file it describes is what has to play. Tidal's lossless is one segment for the whole
+// track, which makes that file an ordinary FLAC.
+const ONE_SEGMENT = `<MPD mediaPresentationDuration="PT4M0S"><Period><AdaptationSet mimeType="audio/flac" audioSamplingRate="96000"><Representation id="1" codecs="fLaC"><SegmentTemplate timescale="96000" duration="23040000" media="$RepresentationID$/$Number$.flac" initialization="$RepresentationID$/init.flac"/></Representation></AdaptationSet></Period></MPD>`
+// The same shape split into pieces: nothing here can play that, so it must be refused rather than
+// handed to a player that would fail on it mid-track.
+const MANY_SEGMENTS = `<MPD mediaPresentationDuration="PT4M0S"><Period><AdaptationSet mimeType="audio/flac" audioSamplingRate="96000"><Representation id="1" codecs="fLaC"><SegmentTemplate timescale="96000" duration="480000" media="$RepresentationID$/$Number$.flac"/></Representation></AdaptationSet></Period></MPD>`
+const TIMELINE_ONE = `<MPD mediaPresentationDuration="PT4M0S"><Period><AdaptationSet mimeType="audio/mp4"><Representation id="a1"><SegmentTemplate timescale="44100" initialization="$RepresentationID$/init.mp4" media="$RepresentationID$-$Time$.m4s"><SegmentTimeline><S t="0" d="10584000"/></SegmentTimeline></SegmentTemplate></Representation></AdaptationSet></Period></MPD>`
+const TIMELINE_MANY = TIMELINE_ONE.replace('<S t="0" d="10584000"/>', '<S t="0" d="441000" r="23"/>')
+
+assert.equal(ti.dashFileFrom(ONE_SEGMENT, 'https://audio-saas.tidal.com/dash/file.mpd'), 'https://audio-saas.tidal.com/dash/1/1.flac', 'one segment names the whole file')
+assert.equal(ti.dashFileFrom(TIMELINE_ONE, 'https://audio-saas.tidal.com/dash/file.mpd'), 'https://audio-saas.tidal.com/dash/a1-0.m4s', 'a SegmentTimeline with one span is one segment')
+assert.equal(ti.dashFileFrom(MANY_SEGMENTS, 'https://audio-saas.tidal.com/dash/file.mpd'), null, 'four minutes of ten-second pieces is not a file')
+assert.equal(ti.dashFileFrom(TIMELINE_MANY, 'https://audio-saas.tidal.com/dash/file.mpd'), null, 'a timeline that repeats is pieces too')
+assert.equal(ti.dashFileFrom('<MPD><Period></Period></MPD>', 'https://x/y.mpd'), null, 'a manifest with nothing in it says so')
+
 answers.set('/tracks/1234/playbackinfopostpaywall', { manifests: { mimeType: 'application/dash+xml', urls: ['https://audio-saas.tidal.com/dash/file.mpd'] } })
-assert.equal((await ti.stream(t)).hls, true, 'a DASH manifest is a playlist the player follows')
+answers.set('/dash/file.mpd', ONE_SEGMENT)
+const dash = await ti.stream(t)
+assert.equal(dash.url, 'https://audio-saas.tidal.com/dash/1/1.flac', 'the MPD is read and its file played')
+assert.equal(dash.hls, false, 'what is played is a file, so no playlist player is asked for')
+
+// A manifest of pieces is passed over for a quality that can actually play.
+answers.set('/dash/file.mpd', MANY_SEGMENTS)
+answers.delete('/tracks/1234/playbackinfopostpaywall')
+answers.set('/tracks/1234/playbackinfopostpaywall/v2?audioMode=HI_RES_LOSSLESS', { manifests: { mimeType: 'application/dash+xml', urls: ['https://audio-saas.tidal.com/dash/file.mpd'] } })
+answers.set('/tracks/1234/playbackinfopostpaywall/v2?audioMode=LOSSLESS', { manifests: { mimeType: 'audio/flac', urls: ['https://audio-saas.tidal.com/lossless.flac'] } })
+assert.equal((await ti.stream(t)).url, 'https://audio-saas.tidal.com/lossless.flac', 'hi-res in pieces falls back to lossless as a file')
+answers.delete('/tracks/1234/playbackinfopostpaywall/v2?audioMode=HI_RES_LOSSLESS')
+answers.delete('/tracks/1234/playbackinfopostpaywall/v2?audioMode=LOSSLESS')
+answers.delete('/dash/file.mpd')
+
+// Nothing playable at any quality is said so rather than played as nothing.
+answers.set('/tracks/1234/playbackinfopostpaywall', {})
+await ti.stream(t).then(() => assert.fail('must reject'), () => {})
+answers.set('/tracks/1234/playbackinfopostpaywall/v2?audioMode=HI_RES_LOSSLESS', { manifests: { mimeType: 'application/dash+xml', urls: ['https://audio-saas.tidal.com/dash/file.mpd'] } })
+answers.set('/tracks/1234/playbackinfopostpaywall/v2?audioMode=LOSSLESS', { manifests: { mimeType: 'audio/flac', urls: ['https://audio-saas.tidal.com/lossless.flac'] } })
 
 // Quality is read from what Tidal offers, not assumed.
 assert.equal(ti.bestQuality(['LOW', 'HIGH']).lossless, false)
@@ -126,4 +165,4 @@ answers.set('/users/current/favorites/tracks', { items: [{ item: { id: 1, title:
 const lib = await ti.library(catalog.defaultCatalog)
 assert.equal(lib.likedIds.join(), 'ti:t:1')
 
-console.log('Tidal: PKCE challenge and verifier, bearer token, refresh before an expired ask, lossless-first stream, DASH as pieces, quality from what is offered, 401 signs out, links, favorites passed')
+console.log('Tidal: PKCE challenge and verifier, bearer token, refresh before an expired ask, lossless-first stream, DASH read down to its file, pieces refused for a playable quality, quality from what is offered, 401 signs out, links, favorites passed')
