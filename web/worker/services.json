@@ -2,7 +2,11 @@
   "$comment": "Which hosts the proxy reaches and how each service expects to be asked. Shared by the Worker (worker/proxy.ts) and the desktop app's Rust relay; both run worker/proxy-cases.json.",
   "services": [
     {
-      "suffixes": ["soundcloud.com", "sndcdn.com", "soundcloud.cloud"],
+      "suffixes": [
+        "soundcloud.com",
+        "sndcdn.com",
+        "soundcloud.cloud"
+      ],
       "profile": {
         "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
         "origin": "https://soundcloud.com",
@@ -11,11 +15,21 @@
     },
     {
       "$comment": "Yandex refuses requests that carry a foreign Origin; the Android client sends none.",
-      "suffixes": ["api.music.yandex.net", "storage.mds.yandex.net", "storage.yandex.net"],
-      "profile": { "ua": "Yandex-Music-API" }
+      "suffixes": [
+        "api.music.yandex.net",
+        "storage.mds.yandex.net",
+        "storage.yandex.net"
+      ],
+      "profile": {
+        "ua": "Yandex-Music-API"
+      }
     },
     {
-      "suffixes": ["music.youtube.com", "www.youtube.com", "youtubei.googleapis.com"],
+      "suffixes": [
+        "music.youtube.com",
+        "www.youtube.com",
+        "youtubei.googleapis.com"
+      ],
       "profile": {
         "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
         "origin": "https://music.youtube.com",
@@ -23,7 +37,9 @@
       }
     },
     {
-      "suffixes": ["googlevideo.com"],
+      "suffixes": [
+        "googlevideo.com"
+      ],
       "profile": {
         "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
         "origin": "https://www.youtube.com",
@@ -31,14 +47,38 @@
       }
     },
     {
-      "suffixes": ["open.spotify.com", "open.spotifycdn.com", "clienttoken.spotify.com", "api-partner.spotify.com", "spclient.wg.spotify.com", "api.spotify.com"],
+      "suffixes": [
+        "open.spotify.com",
+        "open.spotifycdn.com",
+        "clienttoken.spotify.com",
+        "api-partner.spotify.com",
+        "spclient.wg.spotify.com",
+        "api.spotify.com"
+      ],
       "profile": {
         "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
         "origin": "https://open.spotify.com",
         "referer": "https://open.spotify.com/"
       }
     },
-    { "suffixes": ["lrclib.net"], "profile": {} }
+    {
+      "suffixes": [
+        "lrclib.net"
+      ],
+      "profile": {}
+    },
+    {
+      "$comment": "Tidal: its OAuth lives on auth.tidal.com, the catalog and stream URLs on api.tidal.com, artwork on image.tidal.com. The bearer token travels as Authorization, which is passed through as it is.",
+      "suffixes": [
+        "tidal.com",
+        "tidal-hls.com"
+      ],
+      "profile": {
+        "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
+        "origin": "https://tidal.com",
+        "referer": "https://tidal.com/"
+      }
+    }
   ],
   "pass": [
     "accept",
@@ -59,7 +99,25 @@
     "app-platform",
     "spotify-app-version"
   ],
-  "forbidden": { "x-yc-cookie": "cookie", "x-yc-ua": "user-agent", "x-yc-origin": "origin", "x-yc-referer": "referer" },
-  "drop": ["set-cookie", "access-control-allow-origin", "access-control-allow-credentials", "content-security-policy", "strict-transport-security", "alt-svc", "report-to", "nel"],
-  "soundcloudSuffixes": ["soundcloud.com", "sndcdn.com", "soundcloud.cloud"]
+  "forbidden": {
+    "x-yc-cookie": "cookie",
+    "x-yc-ua": "user-agent",
+    "x-yc-origin": "origin",
+    "x-yc-referer": "referer"
+  },
+  "drop": [
+    "set-cookie",
+    "access-control-allow-origin",
+    "access-control-allow-credentials",
+    "content-security-policy",
+    "strict-transport-security",
+    "alt-svc",
+    "report-to",
+    "nel"
+  ],
+  "soundcloudSuffixes": [
+    "soundcloud.com",
+    "sndcdn.com",
+    "soundcloud.cloud"
+  ]
 }

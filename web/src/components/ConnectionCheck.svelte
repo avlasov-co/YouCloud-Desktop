@@ -4,8 +4,10 @@
   import { tr } from '../lib/i18n.svelte'
   import type { Service } from '../lib/mock'
   import { SERVICES } from '../lib/mock'
+  import { artistNames, track } from '../lib/catalog'
   import * as soundcloud from '../lib/services/soundcloud'
   import * as spotify from '../lib/services/spotify'
+  import * as tidal from '../lib/services/tidal'
   import * as yandex from '../lib/services/yandex'
   import * as youtube from '../lib/services/youtube'
   import { extension, onExtension } from '../lib/extension'
@@ -41,6 +43,13 @@
     },
     // Not listed yet: the row appears with Apple Music's own module.
     am: async () => tr('ответ пустой'),
+    ti: async () => {
+      const r = await tidal.search(QUERY)
+      const [first] = r.tracks
+      if (!first) return tr('ответ пустой')
+      const t = track(first)
+      return `${artistNames(t)} — ${t.title}`
+    },
     lo: async () => tr('ответ пустой'),
   }
 
@@ -53,6 +62,7 @@
     yt: 'https://www.youtube.com/',
     sp: 'https://api-partner.spotify.com/',
     am: 'https://api.music.apple.com/',
+    ti: 'https://api.tidal.com/',
     lo: 'http://127.0.0.1/',
   }
 
@@ -62,7 +72,7 @@
     return onExtension((v) => (ext = v))
   })
 
-  let results = $state<Record<Service, Result>>({ sc: { state: 'idle' }, ya: { state: 'idle' }, yt: { state: 'idle' }, sp: { state: 'idle' }, am: { state: 'idle' }, lo: { state: 'idle' } })
+  let results = $state<Record<Service, Result>>({ sc: { state: 'idle' }, ya: { state: 'idle' }, yt: { state: 'idle' }, sp: { state: 'idle' }, am: { state: 'idle' }, ti: { state: 'idle' }, lo: { state: 'idle' } })
   const busy = $derived(Object.values(results).some((r) => r.state === 'busy'))
 
   async function run() {

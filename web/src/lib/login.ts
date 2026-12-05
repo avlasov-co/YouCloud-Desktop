@@ -4,13 +4,14 @@
 // WebView does. Yandex: the extension opens Yandex ID and catches the token it hands back.
 
 import { tr } from './i18n.svelte'
-import { accounts, setAppleMusic, setSoundCloud, setSpotify, setYandex } from './accounts.svelte'
+import { accounts, setAppleMusic, setSoundCloud, setSpotify, setTidal, setYandex } from './accounts.svelte'
 import type { Service } from './catalog'
 import { appleMusicSupported, extension, extensionCall, onAppleMusicToken, onHostEvent, onSpotifyToken, onToken, spotifySupported, type SpotifyTokenPayload } from './extension'
 import { invalidateServiceHomeCache, liveYtAccountKey, markYtAccountResolved } from './homeCache'
 import * as applemusic from './services/applemusic'
 import * as soundcloud from './services/soundcloud'
 import * as spotify from './services/spotify'
+import * as tidal from './services/tidal'
 import * as yandex from './services/yandex'
 import * as youtube from './services/youtube'
 import { reason, toast } from './toast.svelte'
@@ -221,6 +222,38 @@ export async function connectSpotify(pasted?: string): Promise<void> {
   return loginInTab('sp')
 }
 
+/**
+ * Tidal: the listener allows YouCloud on Tidal's own page and brings back the address Tidal sent
+ * them to, which carries the code. PKCE means the code is worthless without the verifier this
+ * browser made, so a pasted address from anywhere else cannot be traded.
+ */
+export async function connectTidal(link: string): Promise<void> {
+  const code = tidal.codeFrom(link)
+  await tidal.exchange(code)
+  accounts.ti = { ...accounts.ti!, name: 'Tidal' }
+  void invalidateServiceHomeCache('ti')
+  toast(tr('Tidal подключён'))
+}
+
+/**
+ * Starts a Tidal sign-in: makes this browser the PKCE half, opens Tidal's own allow page, and says
+ * so the page can ask for the address Tidal returns the listener to. The verifier only exists here,
+ * so the sign-in has to be finished in the same browser it started in.
+ */
+export async function startTidal(): Promise<void> {
+  const link = await tidal.authUrl()
+  window.open(link, '_blank', 'noopener')
+}
+
+/** What Tidal's page sent back, or nothing: the paste box takes the whole address. */
+export const tidalCode = (link: string) => {
+  try {
+    return tidal.codeFrom(link)
+  } catch {
+    return null
+  }
+}
+
 /** Apple Music, in the desktop app: [pasted], the media-user-token cookie from music.apple.com;
  *  otherwise the app's sign-in window (MusicKit's with the listener's developer token, else
  *  music.apple.com's own). */
@@ -240,6 +273,7 @@ export async function connect(svc: Service): Promise<void> {
   if (svc === 'ya') return connectYandex()
   if (svc === 'sp') return connectSpotify()
   if (svc === 'am') return connectAppleMusic()
+  if (svc === 'ti') return startTidal()
   return connectYouTube()
 }
 
@@ -251,6 +285,7 @@ export function disconnect(svc: Service) {
   if (svc === 'ya') setYandex(null)
   if (svc === 'sp') setSpotify(null)
   if (svc === 'am') setAppleMusic(null)
+  if (svc === 'ti') setTidal(null)
   if (svc === 'sc' || svc === 'ya' || svc === 'sp' || svc === 'am') spotify.clearAudioCache()
   void invalidateServiceHomeCache(svc)
 }

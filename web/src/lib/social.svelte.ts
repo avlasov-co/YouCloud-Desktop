@@ -252,7 +252,7 @@ supabase.auth.onAuthStateChange((event, session) => {
 // ------------------------------------------------------------------------------------ now playing
 
 // Apple Music's name has no CHECK on now_playing; Android shows such a track without a service label.
-const SERVICE_NAMES: Record<Service, string> = { sc: 'soundcloud', ya: 'yandex', yt: 'youtube', sp: 'spotify', am: 'applemusic', lo: 'local' }
+const SERVICE_NAMES: Record<Service, string> = { sc: 'soundcloud', ya: 'yandex', yt: 'youtube', sp: 'spotify', am: 'applemusic', ti: 'tidal', lo: 'local' }
 
 /** The service name friends see for what plays. */
 export const nowPlayingService = (s: Service): string => SERVICE_NAMES[s]

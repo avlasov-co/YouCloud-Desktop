@@ -12,7 +12,7 @@
   import { desktopHost } from '../lib/extension'
   import { enabled as nativeSpotifyEnabled, setEnabled as setNativeSpotifyEnabled, status, type NativeStatus } from '../lib/spotifyNative'
   import * as live from '../lib/live'
-  import { connect, connectAppleMusic, connectSoundCloud, connectSpotify, disconnect, refreshYouTube } from '../lib/login'
+  import { connect, connectAppleMusic, connectSoundCloud, connectSpotify, connectTidal, disconnect, refreshYouTube } from '../lib/login'
   import { diagnose } from '../lib/services/youtube'
   import { clearAudioCache as clearSpotifyAudioCache } from '../lib/services/spotify'
   import { app, PLAYER_LOOKS, resyncSpotifySource, remember, WAVE_LOOKS, type PlayerLook, type SpotifyAudioPriority, type ThemeMode } from '../lib/state.svelte'
@@ -37,6 +37,7 @@
     yt: tr('Вход этого браузера на youtube.com — откроется вход Google'),
     sp: tr('Возьму сессию open.spotify.com из этого браузера или открою вход'),
     am: tr('Откроется вход Apple ID, окно закроется само'),
+    ti: tr('Откроется вход Tidal — верни сюда ссылку, на которую он тебя вернёт'),
     lo: tr('Папки с музыкой на этом компьютере'),
   }
 
@@ -51,6 +52,8 @@
           ? accounts.sp?.name
           : svc === 'am'
             ? accounts.am?.name ?? (accounts.am ? 'Apple Music' : null)
+          : svc === 'ti'
+            ? accounts.ti?.name ?? (accounts.ti ? 'Tidal' : null)
             : accounts.yt
             ? accounts.ytName ?? tr('Вход этого браузера есть, но YouTube отвечает как гостю')
             : null
@@ -90,7 +93,7 @@
     }
   }
   let errors = $state<Partial<Record<Service, string>>>({})
-  let pasting = $state<'sc' | 'sp' | 'am' | null>(null)
+  let pasting = $state<'sc' | 'sp' | 'am' | 'ti' | null>(null)
   let pasted = $state('')
 
   async function signIn(svc: Service) {
@@ -98,6 +101,9 @@
     errors[svc] = ''
     try {
       await connect(svc)
+      // Tidal sends the listener to its own page and back to an address this page cannot watch, so
+      // the box for that address appears as soon as the allow page is open.
+      if (svc === 'ti') pasting = 'ti'
     } catch (e) {
       errors[svc] = reason(e)
       toast(errors[svc]!)
@@ -107,11 +113,12 @@
   }
 
   async function usePasted(svc: Service) {
-    if (svc !== 'sc' && svc !== 'sp' && svc !== 'am') return
+    if (svc !== 'sc' && svc !== 'sp' && svc !== 'am' && svc !== 'ti') return
     busy = svc
     errors[svc] = ''
     try {
       if (svc === 'sc') await connectSoundCloud(pasted)
+      else if (svc === 'ti') await connectTidal(pasted)
       else if (svc === 'am') await connectAppleMusic(pasted)
       else await connectSpotify(pasted)
       pasting = null
@@ -241,12 +248,18 @@
           {/if}
         </div>
       {/if}
-      {#if (s.id === 'sc' || s.id === 'sp' || s.id === 'am') && !name}
+      {#if (s.id === 'sc' || s.id === 'sp' || s.id === 'am' || s.id === 'ti') && !name}
         {#if pasting === s.id}
           <div class="paste">
             <input
               bind:value={pasted}
-              placeholder={s.id === 'sc' ? tr('oauth_token с soundcloud.com') : s.id === 'am' ? tr('cookie media-user-token с music.apple.com') : tr('cookie sp_dc с open.spotify.com')}
+              placeholder={s.id === 'sc'
+                ? tr('oauth_token с soundcloud.com')
+                : s.id === 'am'
+                  ? tr('cookie media-user-token с music.apple.com')
+                  : s.id === 'ti'
+                    ? tr('адрес, на который вернул Tidal')
+                    : tr('cookie sp_dc с open.spotify.com')}
               spellcheck="false"
               autocomplete="off"
             />
@@ -258,11 +271,17 @@
           <button
             class="btn text small paste-link"
             onclick={() => {
-              pasting = s.id === 'sc' ? 'sc' : s.id === 'am' ? 'am' : 'sp'
+              pasting = s.id === 'sc' ? 'sc' : s.id === 'am' ? 'am' : s.id === 'ti' ? 'ti' : 'sp'
               pasted = ''
             }}
           >
-            {s.id === 'sc' ? tr('Вставить токен вручную') : s.id === 'am' ? tr('Вставить cookie media-user-token вручную') : tr('Вставить cookie sp_dc вручную')}
+            {s.id === 'sc'
+              ? tr('Вставить токен вручную')
+              : s.id === 'am'
+                ? tr('Вставить cookie media-user-token вручную')
+                : s.id === 'ti'
+                  ? tr('У меня уже есть ссылка от Tidal')
+                  : tr('Вставить cookie sp_dc вручную')}
           </button>
         {/if}
       {/if}

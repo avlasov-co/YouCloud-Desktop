@@ -11,6 +11,7 @@ import { clearPageCache, getCachedArtist, getCachedSet, putCachedArtist, putCach
 import * as applemusic from './services/applemusic'
 import * as local from './services/local'
 import * as soundcloud from './services/soundcloud'
+import * as tidal from './services/tidal'
 import * as spotify from './services/spotify'
 import * as spotifyNative from './spotifyNative'
 import * as yandex from './services/yandex'
@@ -65,7 +66,7 @@ export interface LibraryPage {
 }
 
 export const signedIn = (svc: Service) =>
-  svc === 'sc' ? !!accounts.sc : svc === 'ya' ? !!accounts.ya : svc === 'sp' ? !!accounts.sp : svc === 'am' ? !!accounts.am : svc === 'lo' ? local.hasFiles() : accounts.yt
+  svc === 'ti' ? !!accounts.ti : svc === 'sc' ? !!accounts.sc : svc === 'ya' ? !!accounts.ya : svc === 'sp' ? !!accounts.sp : svc === 'am' ? !!accounts.am : svc === 'lo' ? local.hasFiles() : accounts.yt
 
 export async function artistFollowing(id: string): Promise<boolean> {
   if (id.startsWith('sc:u:')) return soundcloud.artistFollowing(id)
@@ -113,6 +114,7 @@ export async function home(svc: Service, cat: CatalogContext = defaultCatalog): 
   if (svc === 'sc') return tidy(await soundcloud.home(cat))
   if (svc === 'ya') return tidy(await yandex.home(cat))
   if (svc === 'sp') return tidy(await spotify.home(cat))
+  if (svc === 'ti') return tidy(await tidal.home(cat))
   if (svc === 'am') return tidy(await applemusic.home(cat))
   if (svc === 'lo') return local.home(cat)
   return tidy(await youtube.home(cat))
@@ -128,6 +130,7 @@ async function fetchRawSet(id: string, cat: CatalogContext = defaultCatalog): Pr
   if (svc === 'ya') return yandex.loadSet(id, cat)
   if (svc === 'yt') return youtube.loadSet(id, cat)
   if (svc === 'sp') return spotify.loadSet(id, cat)
+  if (svc === 'ti') return tidal.loadSet(id, cat)
   if (svc === 'am') return applemusic.loadSet(id, cat)
   if (svc === 'lo') return local.loadSet(id, cat)
   return cat.set(id)
@@ -196,6 +199,7 @@ async function artistIn(id: string): Promise<ArtistPage> {
     if (!id.startsWith('sp:a:')) throw new Error(tr('У этого исполнителя нет страницы в Spotify'))
     return spotify.loadArtist(id)
   }
+  if (svc === 'ti') return tidal.loadArtist(id)
   if (svc === 'am') return applemusic.loadArtist(id)
   if (svc === 'lo') return local.loadArtist(id)
   return {
@@ -228,6 +232,7 @@ async function searchIn(svc: Service, q: string): Promise<SearchResult> {
   }
   if (svc === 'ya') return yandex.search(q)
   if (svc === 'sp') return spotify.search(q)
+  if (svc === 'ti') return tidal.search(q)
   if (svc === 'am') return applemusic.search(q)
   if (svc === 'lo') return local.search(q)
   return youtube.search(q)
@@ -253,14 +258,17 @@ export async function library(svc: Service, cat: CatalogContext = defaultCatalog
           ? await spotify.library(cat, opts)
           : svc === 'am'
             ? await applemusic.library(cat, opts)
-            : svc === 'lo'
-              ? await local.library(cat, opts)
-              : await youtube.library(cat, opts)
+            : svc === 'ti'
+              ? await tidal.library(cat, opts)
+              : svc === 'lo'
+                ? await local.library(cat, opts)
+                : await youtube.library(cat, opts)
   return { ...l, likedIds: unique(l.likedIds), playlists: unique(l.playlists), artists: unique(l.artists) }
 }
 
 export async function libraryPage(svc: Service, cat: CatalogContext): Promise<LibraryPage> {
   if (svc === 'sp') return spotify.libraryPage(cat)
+  if (svc === 'ti') return tidal.libraryPage(cat)
   if (svc === 'am') return applemusic.libraryPage(cat)
   const saved = await library(svc, cat, { strict: true })
   return { songs: saved.liked, collections: saved.playlists, artists: saved.artists }
@@ -270,6 +278,7 @@ export async function setLiked(t: Track, liked: boolean): Promise<void> {
   if (t.service === 'sc' && t.sc) return soundcloud.setLiked(t, liked)
   if (t.service === 'ya' && t.ya) return yandex.setLiked(t, liked)
   if (t.service === 'sp' && t.sp) return spotify.setLiked(t, liked)
+  if (t.service === 'ti' && t.ti) return tidal.setLiked(t, liked)
   if (t.yt) return youtube.setLiked(t, liked)
 }
 
@@ -314,6 +323,7 @@ export async function stream(t: Track): Promise<Stream | null> {
   if (t.sc) return soundcloud.stream(t)
   if (t.ya) return { url: await yandex.stream(t), hls: false }
   if (t.sp) return spotify.stream(t)
+  if (t.ti) return tidal.stream(t)
   if (t.am) return applemusic.stream(t)
   if (t.lo) return local.stream(t)
   if (t.yt) return youtube.stream(t)
@@ -324,6 +334,7 @@ export async function stream(t: Track): Promise<Stream | null> {
 export function streamFailed(t: Track): boolean {
   if (usesDesktopProvider(t)) return false
   if (t.sp) return spotify.streamFailed(t)
+  if (t.ti) return tidal.streamFailed(t)
   if (t.am) return applemusic.streamFailed(t)
   return t.yt ? youtube.streamFailed(t.yt.videoId) : false
 }
@@ -332,6 +343,7 @@ export function streamFailed(t: Track): boolean {
 export async function relatedTo(t: Track): Promise<string[]> {
   if (t.sc) return soundcloud.related(t)
   if (t.sp) return spotify.related(t)
+  if (t.ti) return tidal.related(t)
   if (t.am) return applemusic.related(t)
   if (t.yt) return (await youtube.radio(t)).filter((id) => id !== t.id)
   return []

@@ -42,6 +42,16 @@ export interface LastFmAccount {
   name?: string
 }
 
+/** Tidal: the OAuth token PKCE gave, the refresh token that keeps it alive, and the client id the
+ *  sign-in used (Tidal's public one, or the listener's own). */
+export interface TidalAccount {
+  token: string
+  refresh: string
+  expiresAt: number
+  clientId?: string
+  name?: string
+}
+
 function load<T>(key: string): T | null {
   try {
     const raw = localStorage.getItem('yc.acc.' + key)
@@ -66,6 +76,7 @@ export const accounts = $state({
   sp: load<SpAccount>('sp'),
   am: load<AmAccount>('am'),
   lf: load<LastFmAccount>('lf'),
+  ti: load<TidalAccount>('ti'),
   amSession: 0,
   /** Whether this browser is signed in on YouTube: the extension signs YouTube's requests with it. */
   yt: false,
@@ -105,4 +116,9 @@ export function setAppleMusic(account: AmAccount | null, expectedSession?: numbe
 export function setLastFm(account: LastFmAccount | null) {
   accounts.lf = account
   save('lf', account)
+}
+
+export function setTidal(account: TidalAccount | null) {
+  accounts.ti = account
+  save('ti', account)
 }
