@@ -4,6 +4,7 @@
 
 import { argbFromHex, hexFromArgb, Hct, SchemeTonalSpot, type DynamicScheme } from '@material/material-color-utilities'
 import { iconSvg } from './appIcon'
+import { Lru } from './lru'
 
 /** The app's own warm brown, for when nothing plays or covers don't colour the page. */
 export const DEFAULT_SEED = '#a8794a'
@@ -58,7 +59,7 @@ function register() {
   document.head.appendChild(style)
 }
 
-const schemeCache = new Map<string, Record<string, string>>()
+const schemeCache = new Lru<string, Record<string, string>>(64)
 
 export function schemeColors(seed: string, dark: boolean): Record<string, string> {
   const key = seed + dark

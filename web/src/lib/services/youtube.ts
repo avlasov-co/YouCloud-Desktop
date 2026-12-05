@@ -8,6 +8,7 @@
 // Worker of its own, with nothing of the page in reach.
 
 import { i18n, tr } from '../i18n.svelte'
+import { Lru } from '../lru'
 import type { Innertube } from 'youtubei.js/web'
 import {
   artists as artistIndex,
@@ -174,7 +175,7 @@ function picture(list: Thumb[] | undefined | null, size = 544): string | null {
   const best = [...list].sort((a, b) => (b.width ?? 0) - (a.width ?? 0))[0]
   const dimension = best.url.match(/=w(\d+)-h(\d+)/)
   // Never below what was asked, never past what a page shows: an artist's header comes at 2880.
-  const target = Math.min(1600, Math.max(size, best.width ?? 0, best.height ?? 0, Number(dimension?.[1] ?? 0), Number(dimension?.[2] ?? 0)))
+  const target = Math.min(640, Math.max(size, best.width ?? 0, best.height ?? 0, Number(dimension?.[1] ?? 0), Number(dimension?.[2] ?? 0)))
   return best.url.replace(/=w\d+-h\d+[^&?]*/, `=w${target}-h${target}-l90-rj`).replace(/^\/\//, 'https://')
 }
 
@@ -999,7 +1000,7 @@ function pickAudio(streaming: any): any | null {
 
 // Stream URLs are signed for a few hours; within that they're reused — unless one won't play,
 // when the client that gave it is passed over for that video next time.
-const streams = new Map<string, { url: string; until: number; client: string; live: boolean }>()
+const streams = new Lru<string, { url: string; until: number; client: string; live: boolean }>(64)
 const refused = new Map<string, Set<string>>()
 
 // How a track's sound is found is a race rather than a queue. yt-dlp is the route that gets past

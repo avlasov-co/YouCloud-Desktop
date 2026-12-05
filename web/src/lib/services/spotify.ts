@@ -431,12 +431,18 @@ async function spclientGet<T = any>(path: string): Promise<T> {
 
 const idOfUri = (uri: string | undefined | null): string => uri?.split(':').pop() ?? ''
 
+/** The largest cover is not the one to ask for: a page decodes every cover it shows into
+ *  width × height × 4 bytes of RAM, so a grid of a hundred 640px covers is 160 MB of bitmaps for
+ *  squares drawn at 120. Take the smallest source that still covers what the app draws. */
+const COVER_MAX = 512
+
 function pickImage(sources: { url?: string; width?: number | null; height?: number | null }[] | undefined | null): string | null {
   if (!sources?.length) return null
-  const sorted = [...sources]
-    .filter((s) => s.url)
-    .sort((a, b) => (b.width ?? 0) - (a.width ?? 0))
-  return sorted[0]?.url ?? sources[0]?.url ?? null
+  const usable = sources.filter((s) => s.url)
+  if (!usable.length) return null
+  const bigEnough = usable.filter((s) => (s.width ?? 0) >= COVER_MAX)
+  if (bigEnough.length) return bigEnough.sort((a, b) => (a.width ?? 0) - (b.width ?? 0))[0].url!
+  return usable.sort((a, b) => (b.width ?? 0) - (a.width ?? 0))[0].url ?? null
 }
 
 function coverSources(obj: any): { url?: string; width?: number | null; height?: number | null }[] | undefined {

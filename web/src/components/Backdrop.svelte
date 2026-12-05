@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The app's live background: soft Expressive shapes at different depths, in the palette's own
+  // The app's own background: soft Expressive shapes at different depths, in the palette's own
   // browns (or whatever the cover tints it), drifting and turning slowly. On a computer they lean
   // away from the mouse instead of the phone's tilt.
   import { onMount } from 'svelte'
@@ -52,6 +52,13 @@
     towardX = e.clientX / innerWidth - 0.5
     towardY = e.clientY / innerHeight - 0.5
   }
+
+  /** The shape's own place, the lean after the mouse, and its turn — one transform, so one layer.
+   *  They used to be two elements each holding a `will-change`, and each of those costs the
+   *  compositor a copy of the shape at device resolution: twelve of them was 207 MB of the app's
+   *  memory, for a picture that could just as well carry both moves at once. */
+  const place = (s: { x: number; y: number; depth: number; spin: number }) =>
+    `translate(-50%, -50%) translate(${-backdropMotion.mx * 40 * s.depth}px, ${-backdropMotion.my * 40 * s.depth}px) rotate(${((backdropMotion.turned / s.spin) * 360) % 360}deg)`
 </script>
 
 <svelte:window onpointermove={!mirror && app.liveBackdrop ? onmove : undefined} />
@@ -60,15 +67,15 @@
   {#each shapes as s, i}
     <div
       class="shape"
+      class:still={!app.liveBackdrop}
       style:left="{s.x * 100}%"
       style:top="{s.y * 100}%"
       style:width="{s.size * 100}vmax"
       style:--depth={s.depth}
-      style:translate="{-backdropMotion.mx * 40 * s.depth}px {-backdropMotion.my * 40 * s.depth}px"
+      style:transform={place(s)}
     >
-      <!-- The turning layer holds the shape already blurred: the blur is drawn once, and the GPU only
-           turns the picture. A blur over turning content would be drawn again every frame. -->
-      <div class="spin" style:transform="rotate({((backdropMotion.turned / s.spin) * 360) % 360}deg)">
+      <!-- The blur is on the picture, and the picture is drawn once: the GPU only turns the layer
+           it was drawn into, so a turn costs nothing but a transform. -->
       <svg viewBox="0 0 100 100" style:filter="blur({18 - s.depth * 10}px)">
         <defs>
           <radialGradient id="{gradientPrefix}-{i}" cx=".3" cy=".25" r=".85">
@@ -79,7 +86,6 @@
         <path d={shapePath(s.shape)} class="body" />
         <path d={shapePath(s.shape)} fill="url(#{gradientPrefix}-{i})" />
       </svg>
-      </div>
     </div>
   {/each}
   <div class="veil"></div>
@@ -100,14 +106,13 @@
   .shape {
     position: absolute;
     aspect-ratio: 1;
-    transform: translate(-50%, -50%);
     opacity: calc(0.35 + var(--depth) * 0.55);
-    will-change: translate;
-  }
-  .spin {
-    width: 100%;
-    height: 100%;
+    /* One layer for the shape, which carries the lean and the turn together. Only while the
+       backdrop actually moves: with it off nothing changes, and the copy is pure cost. */
     will-change: transform;
+  }
+  .shape.still {
+    will-change: auto;
   }
   svg {
     width: 100%;

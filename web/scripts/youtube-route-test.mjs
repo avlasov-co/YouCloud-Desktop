@@ -67,7 +67,7 @@ function load(extra = {}) {
       },
       request: async () => new Response(''),
     },
-    '../formats': { orderAudio: (f) => f },
+    '../formats': { orderAudio: (f) => f }, '../lru': { Lru: class extends Map { constructor() { super() } } },
     'youtubei.js/web': {
       Innertube: {
         create: async () => ({

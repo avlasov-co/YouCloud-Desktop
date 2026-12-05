@@ -6,6 +6,7 @@ import type { Track } from './catalog'
 import * as spotify from './services/spotify'
 import * as yandex from './services/yandex'
 import * as youtube from './services/youtube'
+import { Lru } from './lru'
 
 export type Line = { at: number; text: string }
 
@@ -60,7 +61,7 @@ async function lrclib(t: Track): Promise<string | null> {
 
 export type Lyrics = { lines: Line[]; source: string; synced: boolean }
 
-const cache = new Map<string, Promise<Lyrics | null>>()
+const cache = new Lru<string, Promise<Lyrics | null>>(200)
 
 export function lyricsFor(t: Track): Promise<Lyrics | null> {
   let found = cache.get(t.id)

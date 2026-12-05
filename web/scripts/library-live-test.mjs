@@ -19,7 +19,7 @@ const entries=[
 ]
 const client={music:{getPlaylist:async()=>({items:entries,header:{title:'Liked'},has_continuation:false})},actions:{execute:async()=>({data:{queueDatas:[{content:{playlistPanelVideoRenderer:{videoId:'song1234567',lengthText:{simpleText:'3:12'}}}}]}})}}
 const youtube=moduleFrom('../src/lib/services/youtube.ts',{
- '../i18n.svelte':{tr,i18n:{lang:'ru'}},'../catalog':catalog,'../accounts.svelte':{accounts:{yt:true}},'../extension':{},'../net':{},'../formats':{orderAudio:(f)=>f},'youtubei.js/web':{Platform:{shim:{}},UniversalCache:class{},Innertube:{create:async()=>client}},
+ '../i18n.svelte':{tr,i18n:{lang:'ru'}},'../catalog':catalog,'../accounts.svelte':{accounts:{yt:true}},'../extension':{},'../net':{},'../formats':{orderAudio:(f)=>f},'../lru':{Lru:class extends Map{constructor(){super()}}},'youtubei.js/web':{Platform:{shim:{}},UniversalCache:class{},Innertube:{create:async()=>client}},
 },'export {putYtTrack as testPut, liveStatus as testLive}')
 assert.equal(youtube.testLive({duration:{seconds:0}}),undefined,'missing duration is not proof of live')
 assert.equal(youtube.testLive({is_live:false}),false)

@@ -23,7 +23,7 @@ function load(name, extra = {}) {
   const imports = {
     '../i18n.svelte': { tr, i18n: { lang: 'ru' } },
     '../accounts.svelte': { accounts, scToken: () => accounts.sc?.token, yaToken: () => accounts.ya?.token, setSoundCloud: (a) => accounts.sc = a },
-    '../catalog': catalog, '../net': net, '../extension': extension, '../md5': {}, '../formats': { orderAudio: (f) => f },
+    '../catalog': catalog, '../net': net, '../extension': extension, '../md5': {}, '../formats': { orderAudio: (f) => f }, '../lru': { Lru: class extends Map { constructor() { super() } } },
     '../soundcloudChallenge.svelte': { challengeUrl: () => null, solveSoundCloud: async () => false, soundCloudSetup() {} }, ...extra,
   }
   vm.runInNewContext(js, { exports: module.exports, module, require: (id) => {

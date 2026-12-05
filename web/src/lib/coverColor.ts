@@ -4,8 +4,11 @@
 
 import { argbFromRgb, hexFromArgb, QuantizerCelebi, Score } from '@material/material-color-utilities'
 import { reach } from './media.svelte'
+import { Lru } from './lru'
 
-const cache = new Map<string, Promise<string | null>>()
+/** A cover's colour, kept for the covers a listener has recently seen. A whole day of
+ *  scrolling would otherwise keep the colour of every cover the app ever drew. */
+const cache = new Lru<string, Promise<string | null>>(400)
 
 function read(url: string): Promise<string | null> {
   return new Promise((resolve) => {
