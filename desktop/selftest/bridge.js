@@ -27,7 +27,11 @@
     const hello = await ask({ kind: 'ping' })
     const caps = JSON.stringify(hello?.capabilities ?? null)
     check('hello', hello?.host === 'desktop' && hello?.version === '0.13.0', JSON.stringify(hello))
-    check('capabilities', caps === JSON.stringify(['sc-page-writes', 'sp-login', 'presence', 'am', 'local']), caps)
+    // A superset, not an equality: the bridge grows a capability whenever a service is added, and an
+    // exact list here only ever goes stale.
+    const wanted = ['sc-page-writes', 'sp-login', 'presence', 'am', 'local', 'ti', 'lf']
+    const have = hello?.capabilities ?? []
+    check('capabilities', wanted.every((c) => have.includes(c)), caps)
     check('proxy-base', /^http:\/\/127\.0\.0\.1:\d+\/[0-9a-f]{64}$/.test(hello?.proxyBase ?? ''), hello?.proxyBase)
     check('data-host', document.documentElement.dataset.host === 'desktop', document.documentElement.dataset.host)
 

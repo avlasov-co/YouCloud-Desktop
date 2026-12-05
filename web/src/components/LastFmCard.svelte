@@ -9,7 +9,7 @@
   import { remember } from '../lib/state.svelte'
   import { extensionCall, lastfmSignIn } from '../lib/extension'
   import * as lastfm from '../lib/services/lastfm'
-  import { resetScrobbles, scrobbling } from '../lib/scrobble.svelte'
+  import { flushPlays, resetScrobbles, scrobbling } from '../lib/scrobble.svelte'
   import { reason, toast } from '../lib/toast.svelte'
   import Icon from './Icon.svelte'
   import Switch from './Switch.svelte'
@@ -28,6 +28,13 @@
       lastfm.setKeys({ key: accounts.lf.key, secret: accounts.lf.secret })
       lastfm.setSessionKey(accounts.lf.session)
       scrobbling.on = true
+      void flushPlays()
+    }
+    // Leaving Settings ends the wait: nothing is left asking Last.fm every three seconds.
+    return () => {
+      if (!waiting) return
+      clearInterval(poll)
+      if (lastfmSignIn()) void extensionCall('lf-login-close', 5_000).catch(() => undefined)
     }
   })
 
@@ -59,6 +66,8 @@
   }
 
   let poll: ReturnType<typeof setInterval> | undefined
+  /** One question to Last.fm at a time: a slow answer must not overlap the next tick's. */
+  let asking = false
 
   /** Opens Last.fm's allow page and asks for the session until the listener has said yes there.
    *  Last.fm answers 14 until they do, so the asking is a poll and not a wait.
@@ -75,7 +84,10 @@
       if (inApp) await extensionCall('lf-login', 15_000, { url })
       else window.open(url, '_blank', 'noopener')
       waiting = true
+      clearInterval(poll)
       poll = setInterval(async () => {
+        if (asking) return
+        asking = true
         try {
           const who = await lastfm.handshake(token)
           clearInterval(poll)
@@ -85,6 +97,7 @@
           setLastFm({ key: accounts.lf!.key, secret: accounts.lf!.secret, session: lastfm.currentSessionKey() ?? '', name: who })
           scrobbling.on = true
           remember('lfScrobble', true)
+          void flushPlays()
           toast(tr('Last.fm подключён: %s', who))
         } catch (e) {
           if (!lastfm.awaitingAuthorisation(e)) {
@@ -93,6 +106,8 @@
             busy = false
             error = reason(e)
           }
+        } finally {
+          asking = false
         }
       }, 3_000)
     } catch (e) {

@@ -6,6 +6,8 @@
   import { shown } from './lib/shownServices.svelte'
   import { app, currentTrack } from './lib/state.svelte'
   import { applyTheme, DEFAULT_SEED } from './lib/theme'
+  import { COVER, paletteSeed } from './lib/themes'
+  import { warmOtherServices } from './lib/home.svelte'
   import Snackbar from './components/Snackbar.svelte'
   import Backdrop from './components/Backdrop.svelte'
   import TopBar from './components/TopBar.svelte'
@@ -25,6 +27,7 @@
   import Search from './pages/Search.svelte'
   import SetPage from './pages/SetPage.svelte'
   import Settings from './pages/Settings.svelte'
+  import History from './pages/History.svelte'
   import SoundCloudChallenge from './components/SoundCloudChallenge.svelte'
 
   const media = matchMedia('(prefers-color-scheme: dark)')
@@ -42,6 +45,12 @@
       if (e.event === 'theme' && typeof e.seed === 'string') browserTheme = { seed: e.seed, dark: !!e.dark }
     }),
   )
+
+// Economy mode is a class on the root: the stylesheet lowers the glass with it, and the shapes
+  // and the wave read it to draw fewer frames.
+  $effect(() => {
+    document.documentElement.dataset.eco = app.eco ? '1' : ''
+  })
 
   const dark = $derived(transparent && browserTheme ? browserTheme.dark : app.theme === 'system' ? systemDark : app.theme === 'dark')
   $effect(() => { if (transparent) return observeHostGlass() })
@@ -64,8 +73,14 @@
     return () => (alive = false)
   })
   const base = $derived(transparent ? browserTheme?.seed || DEFAULT_SEED : DEFAULT_SEED)
-  const seed = $derived(app.coverColors ? (coverSeed ?? base) : base)
+  const seed = $derived(paletteSeed(app.palette, app.paletteCustom, coverSeed, base, transparent))
   $effect(() => applyTheme(seed, dark))
+
+  // The service the listener is not looking at gets its home in the background, so the next
+  // switch reads from cache instead of waiting for the whole page again.
+  $effect(() => {
+    if (app.route.name === 'home') warmOtherServices(app.service)
+  })
 
   // A page is drawn anew when it changes, so it rises in; home also changes with the service.
   const pageKey = $derived(`${app.route.name}/${app.route.id ?? ''}/${app.route.name === 'home' ? app.service : ''}`)
@@ -96,6 +111,8 @@
           {/if}
         {:else if app.route.name === 'friends'}
           <Friends />
+        {:else if app.route.name === 'history'}
+          <History />
         {:else if app.route.name === 'settings'}
           <Settings />
         {:else if app.route.name === 'set' && app.route.id}

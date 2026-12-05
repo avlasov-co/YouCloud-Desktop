@@ -190,6 +190,13 @@ p {
      soften the page behind them the same way. */
   --glass-blur: blur(32px) saturate(1.25);
 }
+/* Economy: the blur is what the GPU pays for on every translucent surface, so here it is
+   shallow and the surfaces carry a little more colour instead of softness. */
+:root[data-eco='1'] {
+  --glass-blur: blur(10px) saturate(1.1);
+  --glass: color-mix(in oklab, var(--surface-container) 72%, transparent);
+  --glass-strong: color-mix(in oklab, var(--surface-container) 88%, transparent);
+}
 .glass {
   background: var(--glass);
   -webkit-backdrop-filter: var(--glass-blur);

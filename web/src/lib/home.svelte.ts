@@ -21,6 +21,7 @@ import {
 } from './homeCache'
 import { i18n, tr, type Lang } from './i18n.svelte'
 import * as live from './live'
+import { shown } from './shownServices.svelte'
 import { markLiked } from './state.svelte'
 
 /** How many of the listener's playlists home shows as tiles up top; the rest are a row of cards. */
@@ -139,6 +140,24 @@ export function revalidateHomeInBackground(
 
   inFlightBg.set(bgKey, task)
   return task
+}
+
+const warmed = new Set<string>()
+
+/** Fills the home cache of the services the listener is not looking at, one after another. */
+export function warmOtherServices(around: Service): void {
+  const lang = i18n.lang
+  // The listener's own files need no warming: their home is read from disk.
+  const queue = shown.services.filter((x) => x.id !== around && x.id !== 'lo')
+  const next = queue.find((s) => !warmed.has(s.id))
+  if (!next) return
+  warmed.add(next.id)
+  const key = next.id === 'yt' ? liveYtAccountKey() : accountKeyFor(next.id)
+  // One at a time, and only after the page the listener is reading has settled: warming must not
+  // take the requests the open service still needs.
+  setTimeout(() => {
+    void revalidateHomeInBackground(next.id, key, lang, '').finally(() => warmOtherServices(around))
+  }, 1500)
 }
 
 export function useHome(service: Service, opts: { waitForExtension?: boolean } = {}) {

@@ -17,6 +17,7 @@
   import { clearAudioCache as clearSpotifyAudioCache } from '../lib/services/spotify'
   import { app, PLAYER_LOOKS, resyncSpotifySource, remember, WAVE_LOOKS, type PlayerLook, type SpotifyAudioPriority, type ThemeMode } from '../lib/state.svelte'
   import { reason, toast } from '../lib/toast.svelte'
+  import { COVER, CUSTOM, paletteHint } from '../lib/themes'
   import Avatar from '../components/Avatar.svelte'
   import ButtonGroup from '../components/ButtonGroup.svelte'
   import ConnectionCheck from '../components/ConnectionCheck.svelte'
@@ -30,6 +31,8 @@
   import LastFmCard from '../components/LastFmCard.svelte'
   import SoundCard from '../components/SoundCard.svelte'
   import Switch from '../components/Switch.svelte'
+  import ServicesCard from '../components/ServicesCard.svelte'
+  import PalettePicker from '../components/PalettePicker.svelte'
 
   const loginHint: Record<Service, string> = {
     sc: tr('Возьму сессию soundcloud.com из этого браузера или открою вход'),
@@ -93,7 +96,7 @@
     }
   }
   let errors = $state<Partial<Record<Service, string>>>({})
-  let pasting = $state<'sc' | 'sp' | 'am' | 'ti' | null>(null)
+  let pasting = $state<Service | null>(null)
   let pasted = $state('')
 
   async function signIn(svc: Service) {
@@ -150,6 +153,7 @@
   }
 
   const transparent = $derived(transparentInMasaki())
+  const darkNow = $derived(app.theme === 'system' ? matchMedia('(prefers-color-scheme: dark)').matches : app.theme === 'dark')
   const spotifyPriorityHint = $derived.by(() => {
     const ytConnected = accounts.yt
     const scConnected = !!accounts.sc
@@ -168,6 +172,18 @@
       : tr('Сначала ищет на YouTube Music, при отсутствии — SoundCloud и Яндекс')
   })
 </script>
+
+  {#snippet ytDiag()}
+    {#if accounts.yt && !accounts.ytName}
+      <button class="btn tonal small" disabled={ytChecking} onclick={checkYouTube}>
+        <Icon name="network_check" size={18} />{ytChecking ? tr('Проверяю…') : tr('Проверить вход YouTube')}
+      </button>
+      {#if ytReport}
+        <pre class="report">{ytReport.join('\n')}</pre>
+      {/if}
+    {/if}
+  {/snippet}
+
 
 <PageHeader title={tr('Настройки')} subtitle={tr('Аккаунты, оформление и сайт')} />
 
@@ -218,76 +234,22 @@
     {/if}
   </section>
 
-  <section class="card glass rise">
-    <h2 class="headline title">{tr('Сервисы')}</h2>
-    <p class="muted lead">{tr('Токены хранятся только в этом браузере и уходят только в свой сервис — через Worker или расширение.')}</p>
-    {#each shown.services.filter((x) => x.id !== 'lo') as s (s.id)}
-      {@const name = accountName(s.id)}
-      <div class="account">
-        <span class="glyph" class:on={!!name}><ServiceGlyph service={s.id} size={26} /></span>
-        <div class="acc-text">
-          <span class="acc-name">{s.name}</span>
-          <span class="muted acc-sub" class:err={!!errors[s.id]}>{errors[s.id] || name || loginHint[s.id]}</span>
-        </div>
-        {#if s.id === 'yt' && name}
-          <a class="btn outlined small" href="https://music.youtube.com/" target="_blank" rel="noreferrer">youtube.com</a>
-        {:else if name}
-          <button class="btn outlined small" onclick={() => disconnect(s.id)}>{tr('Выйти')}</button>
-        {:else}
-          <button class="btn filled small" disabled={busy === s.id} onclick={() => signIn(s.id)}>
-            <Icon name="login" size={18} />{busy === s.id ? tr('Жду вход…') : tr('Войти')}
-          </button>
-        {/if}
-      </div>
-      {#if s.id === 'yt' && accounts.yt && !accounts.ytName}
-        <div class="diag">
-          <button class="btn tonal small" disabled={ytChecking} onclick={checkYouTube}>
-            <Icon name="network_check" size={18} />{ytChecking ? tr('Проверяю…') : tr('Проверить вход YouTube')}
-          </button>
-          {#if ytReport}
-            <pre class="report">{ytReport.join('\n')}</pre>
-          {/if}
-        </div>
-      {/if}
-      {#if (s.id === 'sc' || s.id === 'sp' || s.id === 'am' || s.id === 'ti') && !name}
-        {#if pasting === s.id}
-          <div class="paste">
-            <input
-              bind:value={pasted}
-              placeholder={s.id === 'sc'
-                ? tr('oauth_token с soundcloud.com')
-                : s.id === 'am'
-                  ? tr('cookie media-user-token с music.apple.com')
-                  : s.id === 'ti'
-                    ? tr('адрес, на который вернул Tidal')
-                    : tr('cookie sp_dc с open.spotify.com')}
-              spellcheck="false"
-              autocomplete="off"
-            />
-            <button class="btn tonal small" disabled={!pasted.trim() || busy === s.id} onclick={() => usePasted(s.id)}>
-              {tr('Подключить')}
-            </button>
-          </div>
-        {:else}
-          <button
-            class="btn text small paste-link"
-            onclick={() => {
-              pasting = s.id === 'sc' ? 'sc' : s.id === 'am' ? 'am' : s.id === 'ti' ? 'ti' : 'sp'
-              pasted = ''
-            }}
-          >
-            {s.id === 'sc'
-              ? tr('Вставить токен вручную')
-              : s.id === 'am'
-                ? tr('Вставить cookie media-user-token вручную')
-                : s.id === 'ti'
-                  ? tr('У меня уже есть ссылка от Tidal')
-                  : tr('Вставить cookie sp_dc вручную')}
-          </button>
-        {/if}
-      {/if}
-    {/each}
-  </section>
+  <ServicesCard
+    accountName={accountName}
+    errors={errors}
+    busy={busy}
+    pasting={pasting}
+    pasted={pasted}
+    onsignin={(svc) => void signIn(svc)}
+    ondisconnect={(svc) => disconnect(svc)}
+    onpaste={(svc) => {
+      pasting = svc
+      pasted = ''
+    }}
+    onpastedchange={(v) => (pasted = v)}
+    onconfirm={(svc) => void usePasted(svc)}
+    diag={(svc) => (svc === 'yt' && accounts.yt && !accounts.ytName ? ytDiag : undefined)}
+  />
 
   <LastFmCard />
 
@@ -299,7 +261,7 @@
     </section>
   {/if}
 
-  <section class="card glass rise">
+  <section class="card glass rise library">
     <h2 class="headline title">{tr('Медиатека')}</h2>
     <div class="toggle">
       <div>
@@ -321,8 +283,20 @@
         remember('multiServiceWave', v)
       }} />
     </div>
+    <div class="row-actions">
+      <button class="btn tonal small" onclick={async () => {
+        await live.clearAllCaches()
+        toast(tr('Кэш страниц и треков очищен'))
+      }}>
+        <Icon name="delete" size={18} />{tr('Очистить кэш')}
+      </button>
+    </div>
+  </section>
+
+  <section class="card glass rise spotify-sound">
+    <h2 class="headline title">{tr('Звук Spotify')}</h2>
+    <p class="muted lead">{tr('Откуда брать звук треков Spotify: из самого Spotify или подбирать через другие сервисы.')}</p>
     {#if desktopHost()}
-      <p class="overline label">{tr('Звук Spotify')}</p>
       <div class="toggle">
         <div>
           <span class="t-name">{tr('Играть Spotify из этого приложения')}</span>
@@ -350,14 +324,6 @@
       }}
     />
     <p class="muted t-sub layout-hint">{spotifyPriorityHint}</p>
-    <div class="row-actions">
-      <button class="btn tonal small" onclick={async () => {
-        await live.clearAllCaches()
-        toast(tr('Кэш страниц и треков очищен'))
-      }}>
-        <Icon name="delete" size={18} />{tr('Очистить кэш')}
-      </button>
-    </div>
   </section>
 
   <SoundCard />
@@ -365,28 +331,90 @@
     <ExtensionsCard />
   {/if}
 
-  <section class="card glass rise">
+  <section class="card glass rise appearance">
     <h2 class="headline title">{tr('Оформление')}</h2>
     {#if transparent}
       <!-- In Masaki the page lies on the browser's glass: its lightness and colours are Masaki's. -->
       <p class="muted lead">{tr('Тема, палитра и фон — как в Masaki: сайт лежит на его стекле. Поменять их можно в настройках Masaki.')}</p>
     {:else}
-    <p class="overline label">{tr('Тема')}</p>
-    <ButtonGroup
-      options={[
-        { value: 'system', label: tr('Системная') },
-        { value: 'light', label: tr('Светлая') },
-        { value: 'dark', label: tr('Тёмная') },
-      ]}
-      value={app.theme}
-      stretch
-      onchange={(v) => {
-        if (!v) return
-        app.theme = v as ThemeMode
-        remember('theme', v)
-      }}
-    />
+      <p class="overline label">{tr('Тема')}</p>
+      <ButtonGroup
+        options={[
+          { value: 'system', label: tr('Системная') },
+          { value: 'light', label: tr('Светлая') },
+          { value: 'dark', label: tr('Тёмная') },
+        ]}
+        value={app.theme}
+        stretch
+        onchange={(v) => {
+          if (!v) return
+          app.theme = v as ThemeMode
+          remember('theme', v)
+        }}
+      />
+      <p class="overline label">{tr('Палитра')}</p>
+      <div class="palette">
+        <PalettePicker
+          value={app.palette}
+          custom={app.paletteCustom}
+          dark={darkNow}
+          onchange={(id) => {
+            app.palette = id
+            remember('palette', id)
+            // The old switch stays in step with the row, so nothing else reads differently.
+            remember('coverColors', id === COVER || id === CUSTOM)
+          }}
+        />
+        <p class="muted t-sub layout-hint">{paletteHint(app.palette)}</p>
+        {#if app.palette === CUSTOM}
+          <label class="custom">
+            <span class="t-name">{tr('Свой цвет')}</span>
+            <input
+              type="color"
+              value={app.paletteCustom}
+              aria-label={tr('Свой цвет')}
+              onchange={(e) => {
+                const v = (e.target as HTMLInputElement).value
+                app.paletteCustom = v
+                remember('paletteCustom', v)
+              }}
+            />
+          </label>
+        {/if}
+      </div>
+      <div class="toggle">
+        <div>
+          <span class="t-name">{tr('Живой фон')}</span>
+          <span class="muted t-sub">{tr('Фигуры позади медленно плывут и тянутся за мышью')}</span>
+        </div>
+        <Switch
+          checked={app.liveBackdrop}
+          label={tr('Живой фон')}
+          onchange={(v) => {
+            app.liveBackdrop = v
+            remember('liveBackdrop', v)
+          }}
+        />
+      </div>
     {/if}
+    <div class="toggle">
+      <div>
+        <span class="t-name">{tr('Экономный режим')}</span>
+        <span class="muted t-sub">{tr('Меньше размытия стекла, реже кадры фона и волны — слабая машина дышит')}</span>
+      </div>
+      <Switch
+        checked={app.eco}
+        label={tr('Экономный режим')}
+        onchange={(v) => {
+          app.eco = v
+          remember('eco', v)
+        }}
+      />
+    </div>
+  </section>
+
+  <section class="card glass rise player-look">
+    <h2 class="headline title">{tr('Плеер')}</h2>
     <p class="overline label">{tr('Полноэкранный плеер')}</p>
     <ButtonGroup
       options={PLAYER_LOOKS.map((v) => ({ value: v.value, label: v.label }))}
@@ -399,36 +427,6 @@
       }}
     />
     <p class="muted t-sub layout-hint">{PLAYER_LOOKS.find((v) => v.value === app.playerLook)?.hint}</p>
-    <div class="toggle">
-      <div>
-        <span class="t-name">{tr('Цвета из обложки')}</span>
-        <span class="muted t-sub">{tr('Сайт перекрашивается под трек, который играет')}</span>
-      </div>
-      <Switch
-        checked={app.coverColors}
-        label={tr('Цвета из обложки')}
-        onchange={(v) => {
-          app.coverColors = v
-          remember('coverColors', v)
-        }}
-      />
-    </div>
-    {#if !transparent}
-    <div class="toggle">
-      <div>
-        <span class="t-name">{tr('Живой фон')}</span>
-        <span class="muted t-sub">{tr('Фигуры позади медленно плывут и тянутся за мышью')}</span>
-      </div>
-      <Switch
-        checked={app.liveBackdrop}
-        label={tr('Живой фон')}
-        onchange={(v) => {
-          app.liveBackdrop = v
-          remember('liveBackdrop', v)
-        }}
-      />
-    </div>
-    {/if}
     <div class="toggle">
       <div>
         <span class="t-name">{tr('Волна в плеере')}</span>
@@ -472,7 +470,7 @@
     {/if}
   </section>
 
-  <section class="card glass rise">
+  <section class="card glass rise span">
     <h2 class="headline title">{tr('Связь с сервисами')}</h2>
     <p class="muted lead">{tr('Сайт ходит в сервисы через Worker на Cloudflare. Проверка ищет «muse» в каждом и показывает первый трек.')}</p>
     <ConnectionCheck />
@@ -489,7 +487,10 @@
       stretch
       onchange={(v) => v && pickLanguage(v as Lang)}
     />
-    <h2 class="headline title about">{tr('О сайте')}</h2>
+  </section>
+
+  <section class="card glass rise">
+    <h2 class="headline title">{tr('О сайте')}</h2>
     <p class="muted">{tr('YouCloud Web: SoundCloud, Яндекс Музыка и YouTube Music в браузере, с тем же аккаунтом и «Любимым», что в приложении.')}</p>
     <a class="btn glassy small gh" href="https://github.com/GXUser7/YouCloud" target="_blank" rel="noreferrer">
       <Icon name="open_in_new" size={18} />{tr('YouCloud на GitHub')}
@@ -502,10 +503,12 @@
     display: block;
     margin-top: 8px;
   }
+  /* Cards in a row grow to the same height: a short one used to leave a hole under itself, and the
+     page read as a scatter of tiles rather than sections. */
   .grid {
     margin-top: 32px;
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr));
     gap: 20px;
     align-items: start;
   }
@@ -513,9 +516,19 @@
     grid-column: 1 / -1;
     --ext-gap: 0;
   }
+  /* A card that takes the whole row: the service list is long, and beside it a short card
+     would stretch into a pane of empty glass. */
+  .span {
+    grid-column: 1 / -1;
+  }
   .card {
     border-radius: var(--r-2xl);
     padding: 24px;
+    display: flex;
+    flex-direction: column;
+  }
+  .card > .row-actions {
+    margin-top: auto;
   }
   .title {
     font-size: 22px;
@@ -526,6 +539,34 @@
   }
   .label {
     margin: 22px 0 12px;
+  }
+  .palette {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding-bottom: 8px;
+  }
+  .custom {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .custom input[type='color'] {
+    width: 56px;
+    height: 36px;
+    padding: 0;
+    border: none;
+    border-radius: var(--r-s);
+    background: none;
+    cursor: pointer;
+  }
+  .custom input[type='color']::-webkit-color-swatch-wrapper {
+    padding: 2px;
+  }
+  .custom input[type='color']::-webkit-color-swatch {
+    border-radius: var(--r-xs);
+    border: 1px solid color-mix(in oklab, var(--on-surface) 18%, transparent);
   }
   .me {
     display: flex;
@@ -586,48 +627,7 @@
     gap: 8px;
     margin-top: 20px;
   }
-  .account {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    padding: 12px 0;
-    border-top: 1px solid var(--glass-line);
-  }
-  .glyph {
-    width: 52px;
-    height: 52px;
-    border-radius: 34%;
-    display: grid;
-    place-items: center;
-    background: color-mix(in oklab, var(--on-surface) 8%, transparent);
-    color: var(--on-surface-variant);
-    flex: none;
-    transition: background-color 300ms;
-  }
-  .glyph.on {
-    background: var(--primary-container);
-    color: var(--on-primary-container);
-    border-radius: 50%;
-  }
-  .acc-text {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-  }
-  .acc-name {
-    font-weight: 700;
-  }
-  .acc-sub {
-    font-size: 13px;
-  }
-  .acc-sub.err {
-    color: var(--error);
-  }
-  .diag {
-    margin: -4px 0 10px 66px;
-  }
-  .report {
+                  .report {
     margin: 10px 0 0;
     padding: 12px;
     border-radius: var(--r-m);
@@ -635,28 +635,6 @@
     font-size: 12px;
     white-space: pre-wrap;
     user-select: all;
-  }
-  .paste-link {
-    margin: -6px 0 6px 52px;
-  }
-  .paste {
-    display: flex;
-    gap: 8px;
-    margin: -4px 0 10px 66px;
-  }
-  .paste input {
-    flex: 1;
-    min-width: 0;
-    height: 36px;
-    padding: 0 14px;
-    border-radius: var(--r-full);
-    border: 1px solid var(--outline-variant);
-    background: transparent;
-    outline: none;
-    font-size: 13px;
-  }
-  .paste input:focus {
-    border-color: var(--primary);
   }
   .toggle {
     display: flex;
@@ -675,9 +653,7 @@
   .t-sub {
     font-size: 13px;
   }
-  .about {
-    margin: 28px 0 8px;
-  }
+
   .gh {
     margin-top: 16px;
   }

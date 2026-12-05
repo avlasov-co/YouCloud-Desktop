@@ -202,7 +202,7 @@ pub fn session_from(token: &str, client_token: &str, now_ms: u64) -> SpotifySess
     let mut expires_at = now_ms + SPOTIFY_LIFETIME_MS;
     let claims = token.split('.').nth(1).and_then(|c| base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(c.trim_end_matches('=')).ok());
     if let Some(exp) = claims.and_then(|c| serde_json::from_slice::<Value>(&c).ok()).and_then(|v| v["exp"].as_u64()) {
-        expires_at = expires_at.min(exp * 1000);
+        expires_at = expires_at.min(exp.saturating_mul(1000));
     }
     let handle = format!("desktop-sp-{}", hex::encode(rand::random::<[u8; 16]>()));
     SpotifySession { handle, token: token.into(), client_token: client_token.into(), expires_at }
@@ -498,7 +498,7 @@ fn ya_login(app: &AppHandle) -> Answer {
 /// to the address this build expects, so a page cannot point the app's window anywhere it likes.
 fn ti_login(app: &AppHandle, url: &Url) -> Answer {
     let s = services(app);
-    if url.host_str() != s.ti_auth.host_str() || !url.path().starts_with(s.ti_auth.path()) {
+    if !address_is_secure(url, s.fixture.as_deref()) || url.host_str() != s.ti_auth.host_str() || !url.path().starts_with(s.ti_auth.path()) {
         return Answer::error("not Tidal's sign-in address");
     }
     let Some(redirect) = url.query_pairs().find(|(k, _)| k == "redirect_uri").map(|(_, v)| v.into_owned()) else {

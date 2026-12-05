@@ -340,6 +340,12 @@ async fn fetch(app: &AppHandle, state: &AppState, mut req: FetchRequest) -> Answ
                         req.method = Some("GET".into());
                         req.body = None;
                     }
+                    // Another origin gets none of the site's credentials, as a browser's fetch would
+                    // drop them (a YouTube session is signed afresh for the new address anyway).
+                    if !same_origin(&next) {
+                        req.headers.retain(|k, _| !k.eq_ignore_ascii_case("authorization") && !k.eq_ignore_ascii_case("cookie"));
+                        req.overrides.retain(|k, _| !k.eq_ignore_ascii_case("authorization") && !k.eq_ignore_ascii_case("cookie"));
+                    }
                     req.url = next.into();
                     continue;
                 }

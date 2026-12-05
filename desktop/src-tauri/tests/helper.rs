@@ -1,7 +1,7 @@
 //! The Go helper as a sidecar: Native Messaging framing (u32 LE length + JSON) both ways, answers
 //! matched by id, and a helper that died started again on the next request.
 
-use std::{io::Write, path::PathBuf};
+use std::{io::Write, path::PathBuf, process::Command};
 
 use youcloud_desktop::helper::Helper;
 
@@ -31,13 +31,40 @@ while True:
     path
 }
 
-fn helper() -> Helper {
-    Helper::new(PathBuf::from("python3"), vec![fake().to_string_lossy().into_owned(), "--serve".into()])
+/// The stand-in needs an interpreter. Windows ships a "python3" that is only a Store redirect, so
+/// each candidate is asked to print something and believed only when it answers; without one the
+/// test says so and passes rather than failing on a machine that has no Python.
+fn interpreter() -> Option<PathBuf> {
+    for name in ["python3", "python"] {
+        let ok = Command::new(name)
+            .args(["-c", "print(1)"])
+            .output()
+            .map(|o| o.status.success() && String::from_utf8_lossy(&o.stdout).trim() == "1")
+            .unwrap_or(false);
+        if ok {
+            return Some(PathBuf::from(name));
+        }
+    }
+    None
+}
+
+fn helper() -> Option<Helper> {
+    let python = interpreter()?;
+    Some(Helper::new(python, vec![fake().to_string_lossy().into_owned(), "--serve".into()]))
+}
+
+/// The shape every test here starts from: a helper, or a skip when the machine has no Python.
+fn started() -> Option<Helper> {
+    let Some(h) = helper() else {
+        eprintln!("skipping: no Python interpreter to run the stand-in helper");
+        return None;
+    };
+    Some(h)
 }
 
 #[tokio::test]
 async fn answers_come_back_by_id() {
-    let h = helper();
+    let Some(h) = started() else { return };
     let (a, b) = tokio::join!(h.request(serde_json::json!({ "type": "one" })), h.request(serde_json::json!({ "type": "two" })));
     assert_eq!(a.unwrap()["echo"], "one");
     assert_eq!(b.unwrap()["echo"], "two");
@@ -45,7 +72,7 @@ async fn answers_come_back_by_id() {
 
 #[tokio::test]
 async fn a_helper_that_died_is_started_again() {
-    let h = helper();
+    let Some(h) = started() else { return };
     let first = h.request(serde_json::json!({ "type": "bye" })).await.unwrap();
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
     let second = h.request(serde_json::json!({ "type": "again" })).await.unwrap();
@@ -55,7 +82,7 @@ async fn a_helper_that_died_is_started_again() {
 
 #[tokio::test]
 async fn notices_want_no_answer() {
-    let h = helper();
+    let Some(h) = started() else { return };
     h.notify(serde_json::json!({ "type": "presence", "track": null })).await.unwrap();
     assert_eq!(h.request(serde_json::json!({ "type": "after" })).await.unwrap()["echo"], "after");
 }

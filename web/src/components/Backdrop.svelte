@@ -34,7 +34,9 @@
   onMount(() => {
     if (mirror) return
     let last = performance.now()
-    const timer = setInterval(() => {
+    let timer = 0
+    // Economy halves the frames: each one redraws the whole window under the glass.
+    const tick = () => {
       const now = performance.now()
       if (app.liveBackdrop && !document.hidden) {
         backdropMotion.turned += (now - last) / 1000
@@ -44,8 +46,10 @@
         }
       }
       last = now
-    }, STEP_MS)
-    return () => clearInterval(timer)
+      timer = setTimeout(tick, app.eco ? STEP_MS * 2 : STEP_MS)
+    }
+    timer = setTimeout(tick, STEP_MS)
+    return () => clearTimeout(timer)
   })
 
   function onmove(e: PointerEvent) {

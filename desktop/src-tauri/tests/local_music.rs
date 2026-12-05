@@ -129,7 +129,9 @@ fn ranges() {
 #[test]
 fn folders_are_checked() {
     let dir = tempfile::tempdir().unwrap();
-    assert_eq!(valid_folder(dir.path()).unwrap(), dir.path().canonicalize().unwrap());
+    let folder = valid_folder(dir.path()).unwrap();
+    assert_eq!(folder.canonicalize().unwrap(), dir.path().canonicalize().unwrap());
+    assert!(!folder.to_string_lossy().starts_with(r"\\?\"), "no verbatim prefix: {folder:?}");
     assert!(valid_folder(Path::new("relative/music")).is_err());
     assert!(valid_folder(&dir.path().join("missing")).is_err());
     assert!(valid_folder(Path::new("/")).is_err(), "not a whole disk");

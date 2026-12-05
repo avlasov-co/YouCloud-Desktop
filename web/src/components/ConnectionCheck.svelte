@@ -10,6 +10,9 @@
   import * as tidal from '../lib/services/tidal'
   import * as yandex from '../lib/services/yandex'
   import * as youtube from '../lib/services/youtube'
+  import * as appleMusic from '../lib/services/applemusic'
+  import * as local from '../lib/services/local'
+  import { shown } from '../lib/shownServices.svelte'
   import { extension, onExtension } from '../lib/extension'
   import { routeOf, type Route } from '../lib/net'
   import Icon from './Icon.svelte'
@@ -41,8 +44,13 @@
       const first = await spotify.searchProbe(QUERY)
       return first ? `${first.artist} — ${first.title}` : tr('ответ пустой')
     },
-    // Not listed yet: the row appears with Apple Music's own module.
-    am: async () => tr('ответ пустой'),
+    am: async () => {
+      const r = await appleMusic.search(QUERY)
+      const [first] = r.tracks
+      if (!first) return tr('ответ пустой')
+      const t = track(first)
+      return `${artistNames(t)} — ${t.title}`
+    },
     ti: async () => {
       const r = await tidal.search(QUERY)
       const [first] = r.tracks
@@ -50,7 +58,13 @@
       const t = track(first)
       return `${artistNames(t)} — ${t.title}`
     },
-    lo: async () => tr('ответ пустой'),
+    lo: async () => {
+      const r = await local.search(QUERY)
+      const [first] = r.tracks
+      if (!first) return tr('в папках ничего не нашлось')
+      const t = track(first)
+      return `${artistNames(t)} — ${t.title}`
+    },
   }
 
   /** The service answered, but not with everything: shown as a warning, not a failure. */
@@ -76,7 +90,7 @@
   const busy = $derived(Object.values(results).some((r) => r.state === 'busy'))
 
   async function run() {
-    for (const s of SERVICES) {
+    for (const s of shown.services) {
       const route = await routeOf(HOSTS[s.id])
       results[s.id] = { state: 'busy', route }
       const started = performance.now()
@@ -89,7 +103,7 @@
 </script>
 
 <div class="check">
-  {#each SERVICES as s (s.id)}
+  {#each shown.services as s (s.id)}
     {@const r = results[s.id]}
     <div class="row" data-state={r.state}>
       <span class="glyph"><ServiceGlyph service={s.id} size={22} /></span>

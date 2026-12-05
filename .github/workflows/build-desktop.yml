@@ -128,7 +128,8 @@ jobs:
 
       - name: App self-tests
         run: |
-          desktop/scripts/selftest.sh shell bridge logins sc-writes
+          desktop/scripts/selftest.sh shell bridge logins sc-writes \
+            settings-sections palette eco history warm-cache
           node desktop/scripts/ytstream-test.mjs
           node desktop/scripts/sidecars-test.mjs
 

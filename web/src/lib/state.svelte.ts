@@ -8,6 +8,8 @@
 // and Rotor hears what was finished, skipped or disliked, as in the app. The queue survives a
 // reload. The design's stand-in tracks have no sound, so for them the player only counts time.
 
+import { DEFAULT_SEED } from './theme'
+import { COVER } from './themes'
 import { tr } from './i18n.svelte'
 import Hls from 'hls.js'
 import { accounts } from './accounts.svelte'
@@ -33,7 +35,7 @@ import { reason, toast } from './toast.svelte'
 
 export type { SpotifyAudioPriority }
 
-export type RouteName = 'home' | 'search' | 'liked' | 'library' | 'friends' | 'settings' | 'set' | 'artist'
+export type RouteName = 'home' | 'search' | 'liked' | 'library' | 'friends' | 'settings' | 'set' | 'artist' | 'history'
 export type Route = { name: RouteName; id?: string }
 export type Panel = 'friends' | 'queue' | 'lyrics'
 export type ThemeMode = 'system' | 'light' | 'dark'
@@ -41,7 +43,7 @@ export type ThemeMode = 'system' | 'light' | 'dark'
 function parseHash(): Route {
   const [name, id] = location.hash.replace(/^#\/?/, '').split('/')
   // «Моя музыка» lives on the service's page now («Любимое»); old links land there.
-  const known: RouteName[] = ['home', 'search', 'liked', 'library', 'friends', 'settings', 'set', 'artist']
+  const known: RouteName[] = ['home', 'search', 'liked', 'library', 'friends', 'settings', 'set', 'artist', 'history']
   return known.includes(name as RouteName) ? { name: name as RouteName, id: id ? decodeURIComponent(id) : undefined } : { name: 'home' }
 }
 
@@ -89,6 +91,13 @@ export const app = $state({
   nowPlaying: false,
   theme: stored<ThemeMode>('theme', 'dark'),
   coverColors: stored('coverColors', true),
+  // Which palette colours the page (web/src/lib/themes.ts). A listener who had the cover's
+  // colours off keeps a fixed palette rather than losing the choice on the way here.
+  palette: stored<string>('palette', stored('coverColors', true) ? COVER : 'warm'),
+  // The colour behind «Своя», kept when another palette is picked.
+  paletteCustom: stored<string>('paletteCustom', DEFAULT_SEED),
+  // Economy: cheaper glass, fewer frames. For a machine that can't carry the full picture.
+  eco: stored('eco', false),
   liveBackdrop: stored('liveBackdrop', true),
   // Behind the full player, a matte wave in the cover's colours; moving to the sound, or only
   // flowing, as [waveHears] says.
@@ -1598,7 +1607,9 @@ function restoreQueue() {
     if (!saved?.tracks?.length) return
     saved.tracks.forEach((t) => putTrack(t))
     player.queue = saved.tracks.map((t) => t.id)
-    player.index = Math.min(saved.index, player.queue.length - 1)
+    // A damaged or missing index starts the queue from its first track, never at NaN.
+    const index = Number.isInteger(saved.index) ? saved.index : 0
+    player.index = Math.max(0, Math.min(index, player.queue.length - 1))
     player.context = saved.context
     player.contextId = saved.contextId
     player.wave = !!saved.wave || saved.contextId === 'ya-wave'
