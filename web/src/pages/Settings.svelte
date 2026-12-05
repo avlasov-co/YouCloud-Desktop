@@ -27,6 +27,7 @@
   import PageHeader from '../components/PageHeader.svelte'
   import ServiceGlyph from '../components/ServiceGlyph.svelte'
   import ExtensionsCard from '../components/ExtensionsCard.svelte'
+  import LastFmCard from '../components/LastFmCard.svelte'
   import SoundCard from '../components/SoundCard.svelte'
   import Switch from '../components/Switch.svelte'
 
@@ -267,6 +268,8 @@
       {/if}
     {/each}
   </section>
+
+  <LastFmCard />
 
   {#if shown.services.some((x) => x.id === 'lo')}
     <section class="card glass rise local-folders">

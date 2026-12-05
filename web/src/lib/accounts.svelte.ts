@@ -33,6 +33,15 @@ export interface AmAccount {
   name?: string
 }
 
+/** Last.fm: the listener's own registered app (key and secret), and the session key Last.fm
+ *  gave for their account once they allowed it. The secret only ever signs a request. */
+export interface LastFmAccount {
+  key: string
+  secret: string
+  session: string
+  name?: string
+}
+
 function load<T>(key: string): T | null {
   try {
     const raw = localStorage.getItem('yc.acc.' + key)
@@ -56,6 +65,7 @@ export const accounts = $state({
   ya: load<YaAccount>('ya'),
   sp: load<SpAccount>('sp'),
   am: load<AmAccount>('am'),
+  lf: load<LastFmAccount>('lf'),
   amSession: 0,
   /** Whether this browser is signed in on YouTube: the extension signs YouTube's requests with it. */
   yt: false,
@@ -90,4 +100,9 @@ export function setAppleMusic(account: AmAccount | null, expectedSession?: numbe
   accounts.am = account
   save('am', account)
   return true
+}
+
+export function setLastFm(account: LastFmAccount | null) {
+  accounts.lf = account
+  save('lf', account)
 }
