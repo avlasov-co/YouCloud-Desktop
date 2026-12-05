@@ -42,6 +42,25 @@ multi-service app.
 
 Apple Music catalog browsing and sign-in remain available. Apple Music playback on Windows and Linux requires a supported provider path that can verify lossless. The desktop player shows an availability error when you select an Apple Music track.
 
+## Tidal, and what lossless means here
+
+Tidal signs in through its own OAuth 2.0 with PKCE, so no password and no server of ours is involved:
+the app makes the verifier, sends the listener to Tidal with its challenge, and trades the code that
+comes back for a token. The verifier only exists in the browser or webview that started the sign-in,
+which is why the listener brings back the address Tidal returned them to rather than the app reading
+it. Tidal's public web-player client id works without setup and can be replaced with the listener's
+own in Settings, since a public id is Tidal's to retire.
+
+A stream is asked for best-first (`HI_RES_LOSSLESS`, then `LOSSLESS`, `HIGH`, `LOW`), so a track plays
+at the top quality both the account and the track allow, and the quality it settled on travels with
+the track for the badge to show.
+
+Hi-res comes back as MPEG-DASH, which is a description rather than sound: neither hls.js nor an
+`<audio>` can read an MPD. The manifest is therefore read and the file it names taken — Tidal's
+lossless is one segment holding the whole FLAC, so that file plays like any other. A track genuinely
+split into pieces is refused rather than handed to a player that would stop mid-track, and the next
+quality down is asked for instead.
+
 ## Spicetify extensions
 
 Settings offers a card that installs extensions written for Spicetify, the Spotify client mod, from
