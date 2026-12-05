@@ -70,5 +70,7 @@ for ((i = 1; i <= rounds; i++)); do
     echo "OVER LIMIT: ${total} MB > ${LIMIT} MB"
     exit 1
   fi
-  [ "$rounds" = "999999" ] && sleep "${2:-10}"
+  # `&& sleep` as the last command of the loop would make the script exit 1 on a single reading,
+  # which a caller reading `$?` would take for "over the limit".
+  if [ "$rounds" = "999999" ]; then sleep "${2:-10}"; fi
 done
